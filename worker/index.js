@@ -36,6 +36,7 @@ import { json } from "../lib/graph.js";
 
 const routes = {
   "POST /api/upload": upload.onRequestPost,
+  "GET /api/upload": upload.onRequestGet,
   "GET /api/stamm": stamm.onRequestGet,
   "GET /api/status": status.onRequestGet,
   "POST /api/login": login.onRequestPost,

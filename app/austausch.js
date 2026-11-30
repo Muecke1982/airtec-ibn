@@ -76,6 +76,9 @@
   .auhw{padding:14px 15px 10px;border:2px solid #f0b400;background:#fffbea;border-left-width:6px}
   .auhw .hwtxt{white-space:pre-wrap;word-break:break-word;font-size:19px;font-weight:700;line-height:1.38;color:#111}
   .auhw .hwfuss{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12.5px;color:#7a6a2a}
+  .auschlaf{padding:12px 14px} .auschlaf h3{margin:0 0 6px;font-size:15px} .auschlaf h3 small{font-weight:400;color:var(--mut)}
+  .ausl{display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line);font-size:14px} .ausl span{flex:1;min-width:0} .ausl small{display:block;color:var(--mut);font-size:12px}
+  .ausl button{flex:0 0 auto;border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 10px;font:inherit;font-size:13px;color:var(--blue)}
   .auhw .hwfuss button{margin-left:auto;border:1px solid #e3cf7a;background:#fff;border-radius:8px;padding:5px 10px;font:inherit;font-size:13px;color:var(--bad)}
   .auhw .hwfuss button.sure{background:var(--bad);color:#fff;border-color:var(--bad)}
   .auhw.zu{opacity:.85}
@@ -154,7 +157,7 @@
   function tell() { horcher.forEach(f => { try { f(data); } catch (e) {} }); }
   function punkt() {
     // Zahl am Reiter = Chats mit ungelesener Nachricht oder noch zu bestätigen (nicht alle offenen Chats)
-    const imReiter = ((data && data.nachrichten) || []).filter(m => m.ordner === "offen" && !m.pin && m.typ !== "gruss");
+    const imReiter = ((data && data.nachrichten) || []).filter(m => m.ordner === "offen" && !m.pin && m.typ !== "gruss" && !m.schlummert);
     const wichtig = imReiter.filter(m => m.brauchtOk && !m.bestaetigt);
     const neuL = imReiter.filter(ungelesen);
     const n = data && data.nachrichten ? imReiter.filter(m => wichtig.includes(m) || neuL.includes(m)).length : 0, c = tabBtn.querySelector(".aucnt");
@@ -268,7 +271,8 @@
     let unten = "";
     if (m.typ === "gruss") { /* Geburtstagsgruß: keine Bedienelemente */ }
     else if (offenOrd) {
-      const ok = m.brauchtOk && !m.bestaetigt ? `<button class="auok ${m.pin ? "pin" : ""}" data-ok="${m.id}">✓ Gelesen und bestätigen</button>` : "";
+      const auto = m.typ === "auto";   // Fuhrpark/Leiterprüfung: gelesen ≠ erledigt (z. B. TÜV erst nach dem Termin schließen)
+      const ok = m.brauchtOk && !m.bestaetigt ? `<button class="auok ${m.pin ? "pin" : ""}" data-ok="${m.id}">${auto ? "👁 Gelesen – erledige ich später" : "✓ Gelesen und bestätigen"}</button>` : "";
       const daumen = (m.reaktionen || []).filter(r => r.r === "👍");
       const acts = [];
       if (!m.eigene) acts.push(`<button data-like="${m.id}" class="${m.meineReaktion === "👍" ? "on" : ""}">👍${daumen.length ? " " + daumen.length : ""}</button>`);
@@ -276,7 +280,8 @@
       // links: Löschen (nur Büro) bzw. Chat schließen (alle) · rechts: Einklappen (nur im Reiter Nachrichten)
       const vorn = [];
       if (m.darfLoeschen) vorn.push(`<button class="del" data-del="${m.id}">Löschen</button>`);
-      vorn.push(`<button data-zu="${m.id}">Chat schließen ✓</button>`);
+      vorn.push(`<button data-zu="${m.id}">${auto ? "Erledigt ✓" : "Chat schließen ✓"}</button>`);
+      if (auto && !m.pin) vorn.push(`<button data-schlaf="${m.id}" title="verschwindet und meldet sich in 7 Tagen wieder">💤 In 1 Woche erinnern</button>`);
       acts.unshift(...vorn);
       if (einklappbar(m)) acts.push(`<button class="ein" data-ein="${m.id}">Einklappen ▴</button>`);
       unten = `${ok}<div class="aureply"><button class="cam" data-foto="${m.id}" aria-label="Foto anhängen">📷</button>
@@ -302,9 +307,12 @@
   let zu = {};
   const gemeldet = new Map();
   const nAnt = m => (m.antworten || []).length;
-  const einklappbar = m => m.ordner === "offen" && !m.pin && m.typ !== "gruss" && m.typ !== "hinweis" && !(m.brauchtOk && !m.bestaetigt);
+  const einklappbar = m => m.ordner === "offen" && !m.pin && m.typ !== "gruss" && m.typ !== "hinweis" && !m.schlummert && (m.typ === "auto" || !(m.brauchtOk && !m.bestaetigt));
   const ungelesen = m => m.neu && gemeldet.get(m.id) !== nAnt(m);   // neue Antwort nach dem Lesen zählt wieder
-  const istZu = m => zu[m.id] !== undefined && zu[m.id] === nAnt(m) && einklappbar(m) && !ungelesen(m);
+  // Fuhrpark-Hinweise: sobald als gelesen gemeldet, klein – außer man hat sie gerade aufgeklappt
+  const autoAuf = new Set();
+  const autoKlein = m => m.typ === "auto" && (!m.brauchtOk || m.bestaetigt) && !autoAuf.has(m.id) && !nAnt(m);
+  const istZu = m => einklappbar(m) && !ungelesen(m) && ((zu[m.id] !== undefined && zu[m.id] === nAnt(m)) || autoKlein(m));
   function zuPruefen(list) {   // neue Antwort o. Ä. seit dem Einklappen → wieder offen
     let geaendert = false;
     for (const m of list) if (zu[m.id] !== undefined && !istZu(m)) { delete zu[m.id]; geaendert = true; }
@@ -326,7 +334,8 @@
   }
   function klein(m) {
     const p = partner(m), z = (m.antworten || []).slice(-1)[0];
-    const namen = p.length > 3 ? p.slice(0, 3).map(first).join(", ") + ` +${p.length - 3}` : p.length > 1 ? p.map(first).join(", ") : p[0];
+    let namen = p.length > 3 ? p.slice(0, 3).map(first).join(", ") + ` +${p.length - 3}` : p.length > 1 ? p.map(first).join(", ") : p[0];
+    if (m.typ === "auto") { const t1 = String(m.text || "").split("\n")[0]; namen = (t1.length > 70 ? t1.slice(0, 68) + "…" : t1) + (m.brauchtOk && !m.bestaetigt ? " ❗" : ""); }
     return `<button class="card auc auklein ${m.prio === "wichtig" ? "wichtig" : ""}" data-m="${m.id}" data-auf="${m.id}" aria-label="Chat mit ${esc(p.join(", "))} aufklappen">
       <span class="avas">${p.slice(0, 3).map(n => `<span class="ava sm" style="background:${farbe(n)}">${esc(kuerzel(n))}</span>`).join("")}</span>
       <b>${m.typ === "umfrage" ? "📊 " : ""}${esc(namen)}</b><small>${esc(wann(z ? z.zeit : m.erstellt))}</small><span class="go">▾</span></button>`;
@@ -411,7 +420,8 @@
     if (!AT.user) { view.innerHTML = ""; return; }
     if (!data) { view.innerHTML = `<section class="card">Lade …</section>`; return; }
     const alle = (data.nachrichten || []).filter(m => m.typ !== "gruss");
-    const N = { offen: alle.filter(m => m.ordner === "offen" && !m.pin), verlauf: alle.filter(m => m.ordner === "verlauf"), geloescht: alle.filter(m => m.ordner === "geloescht") };
+    const schlaf = alle.filter(m => m.ordner === "offen" && !m.pin && m.schlummert);
+    const N = { offen: alle.filter(m => m.ordner === "offen" && !m.pin && !m.schlummert), verlauf: alle.filter(m => m.ordner === "verlauf"), geloescht: alle.filter(m => m.ordner === "geloescht") };
     const pins = alle.filter(m => m.ordner === "offen" && m.pin).length;
     zuPruefen(N.offen);
     let list = N[ordner] || [];
@@ -435,6 +445,9 @@
           ${ordner === "verlauf" && waehlbar.length && !auswahl ? `<button class="add" id="auWahl" style="margin:0;flex:0 0 auto;padding:10px 12px">☑️ Auswählen</button>` : ""}</div>` : ""}
       ${ordner === "offen" && pins ? `<button class="aupinhint" id="auZurStart">📌 ${pins} angepinnte Mitteilung${pins > 1 ? "en" : ""} auf der Startseite →</button>` : ""}
       ${list.length ? list.map(m => ordner === "offen" && istZu(m) ? klein(m) : karte(m)).join("") : `<section class="card auleer"><b>${leer[0]}</b>${esc(leer[1])}</section>`}
+      ${ordner === "offen" && schlaf.length ? `<section class="card auschlaf"><h3>💤 Schlummernd (${schlaf.length}) <small>– melden sich von selbst wieder</small></h3>
+        ${schlaf.map(m => `<div class="ausl"><span>${esc(String(m.text || "").split("\n")[0].slice(0, 90))}<small>wieder da am ${esc(dd(m.schlummert.slice(0, 10)))}</small></span>
+          <button data-weck="${m.id}">Jetzt zeigen</button></div>`).join("")}</section>` : ""}
       ${auswahl ? `<div class="ausel-bar"><b>${auswahl.size} ausgewählt</b><button class="ab" id="auWahlAlle">${auswahl.size === waehlbar.length ? "Keine" : "Alle"}</button>
         <button class="weg" id="auWahlWeg" ${auswahl.size ? "" : "disabled"}>🗑 In den Papierkorb</button><button class="ab" id="auWahlEnde" aria-label="Auswahl beenden">✕</button></div>` : ""}`;
     binden(view);
@@ -543,6 +556,8 @@
       act(b, { aktion: "antworten", id: +id, text, bilder: fotos[id] || [] }, "", () => { delete entwurf[id]; delete fotos[id]; aufgeklappt.add(+id); }, neu);
     });
     root.querySelectorAll("[data-ok]").forEach(b => b.onclick = () => act(b, { aktion: "bestaetigen", id: +b.dataset.ok }, "Bestätigt ✓", null, neu));
+    root.querySelectorAll("[data-schlaf]").forEach(b => b.onclick = () => act(b, { aktion: "schlummern", id: +b.dataset.schlaf, tage: 7 }, "💤 Meldet sich in einer Woche wieder", () => autoAuf.delete(+b.dataset.schlaf), neu));
+    root.querySelectorAll("[data-weck]").forEach(b => b.onclick = () => act(b, { aktion: "wecken", id: +b.dataset.weck }, "Wieder in der Liste", () => autoAuf.add(+b.dataset.weck), neu));
     root.querySelectorAll("[data-zu]").forEach(b => b.onclick = () => act(b, { aktion: "schliessen", id: +b.dataset.zu }, "Chat geschlossen – im Ordner „Verlauf“ nachzulesen", null, neu));
     root.querySelectorAll("[data-wieder]").forEach(b => b.onclick = () => act(b, { aktion: "wiederherstellen", id: +b.dataset.wieder }, "Wiederhergestellt ✓", null, neu));
     root.querySelectorAll("[data-like]").forEach(b => b.onclick = () => act(b, { aktion: "reaktion", id: +b.dataset.like, r: "👍" }, "", null, neu));
@@ -554,9 +569,9 @@
     });
     root.querySelectorAll("[data-stat]").forEach(b => b.onclick = () => { offenStatus = offenStatus === +b.dataset.stat ? null : +b.dataset.stat; neu(); });
     root.querySelectorAll("[data-alle]").forEach(b => b.onclick = () => { aufgeklappt.add(+b.dataset.alle); neu(); });
-    root.querySelectorAll("[data-ein]").forEach(b => b.onclick = () => { const m = data.nachrichten.find(x => x.id === +b.dataset.ein); if (m) { einklappen(m); paint(); } });
+    root.querySelectorAll("[data-ein]").forEach(b => b.onclick = () => { const m = data.nachrichten.find(x => x.id === +b.dataset.ein); if (m) { autoAuf.delete(m.id); einklappen(m); paint(); } });
     root.querySelectorAll("[data-auf]").forEach(b => b.onclick = () => {
-      const id = +b.dataset.auf; delete zu[id]; ls.set(zuKey(), zu); paint();
+      const id = +b.dataset.auf; delete zu[id]; ls.set(zuKey(), zu); autoAuf.add(id); paint();
       const el = view.querySelector(`[data-m="${id}"]`); if (el) el.scrollIntoView({ block: "nearest" });
     });
     root.querySelectorAll("[data-del]").forEach(b => b.onclick = () => {
@@ -578,7 +593,7 @@
     clearTimeout(readTimer);
     readTimer = setTimeout(async () => {
       if (!data) return;
-      if (!ids) { if (view.classList.contains("hide") || ordner !== "offen") return; ids = data.nachrichten.filter(m => m.neu && m.ordner === "offen" && !m.pin && m.typ !== "gruss").map(m => m.id); }
+      if (!ids) { if (view.classList.contains("hide") || ordner !== "offen") return; ids = data.nachrichten.filter(m => m.neu && m.ordner === "offen" && !m.pin && m.typ !== "gruss" && !m.schlummert).map(m => m.id); }
       if (!ids.length) return;
       try { const d = await AT.api("austausch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aktion: "gelesen", ids }) });
         // Markierung „neu“ bleibt in der aktuellen Ansicht sichtbar, nur der Zähler geht zurück
@@ -622,7 +637,7 @@
     load, post,
     onChange(f) { horcher.push(f); },
     // angepinnte, offene Chats (für die Startseite)
-    pins() { return ((data && data.nachrichten) || []).filter(m => m.pin && m.ordner === "offen" && m.typ !== "gruss" && m.typ !== "hinweis"); },
+    pins() { return ((data && data.nachrichten) || []).filter(m => m.pin && m.ordner === "offen" && m.typ !== "gruss" && m.typ !== "hinweis" && !m.schlummert); },
     hinweise() { return ((data && data.nachrichten) || []).filter(m => m.typ === "hinweis" && m.ordner === "offen"); },
     karte, binden,
     gelesen(ids) { if (ids && ids.length) gelesenMelden(ids); },

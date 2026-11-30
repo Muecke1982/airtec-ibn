@@ -23,7 +23,7 @@ export async function onRequestGet({ request, env }) {
   } catch (e) { return fehler(e); }
 }
 
-// POST { aktion: senden | umfrage | antworten | gelesen | bestaetigen | schliessen | wiederherstellen | erinnert | reaktion | abstimmen | loeschen | gratulieren, … }
+// POST { aktion: senden | umfrage | antworten | gelesen | bestaetigen | schliessen | wiederherstellen | erinnert | schlummern | wecken | reaktion | abstimmen | loeschen | gratulieren, … }
 export async function onRequestPost({ request, env, waitUntil }) {
   try {
     const me = await wer(env, request);
