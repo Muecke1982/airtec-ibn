@@ -163,7 +163,7 @@
     if (!mc) return `<section class="card">Lade …</section>`;
     const F = mc.felder, ph = { von: "noreply@airtec-kaeltetechnik.de", an: "name@firma.de", cc: "mehrere mit ; trennen", antwort: "z. B. info@airtec-kaeltetechnik.de" };
     const feld = (b, f, v) => f === "text"
-      ? `<label>${F[f]} <small style="color:var(--mut)">({name} = wer anfordert, {datum} = heute)</small></label><textarea data-mf="${f}" style="min-height:170px">${esc(v)}</textarea>`
+      ? `<label>${F[f]} <small style="color:var(--mut)">${b === "lager" ? "({positionen} = bestellte Artikel, {kommission} = Kommission, Standard „Lager“, {kundennummer}, {lieferant}, {name} = wer bestellt, {datum} – Zeilen mit leerem Platzhalter fallen weg)" : "({name} = wer anfordert, {datum} = heute)"}</small></label><textarea data-mf="${f}" style="min-height:${b === "lager" ? 260 : 170}px">${esc(v)}</textarea>`
       : `<label>${F[f]}</label><input data-mf="${f}" value="${esc(v)}" ${f === "betreff" ? "" : `type="email" multiple placeholder="${esc(ph[f] || "")}"`} autocomplete="off">`;
     const bereiche = Object.entries(mc.bereiche).map(([id, B]) => `<section class="card" data-mb="${id}"><h2 style="font-size:17px">${esc(B.titel)}</h2>
       ${B.hinweis ? `<div class="hint" style="margin-top:0">${esc(B.hinweis)}</div>` : ""}

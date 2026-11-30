@@ -410,25 +410,32 @@
     return out;
   }
 
-  function mailText(lief, pos) {
+  // Vorlage aus Verwaltung → E-Mail (Lager). Platzhalter: {positionen} {kommission} {kundennummer} {lieferant} {name} {datum}
+  // Zeilen, deren Platzhalter leer bleiben (z. B. keine Kundennummer), fallen im Text weg.
+  const STD_VORLAGE = { betreff: "Bestellung Airtec Kältetechnik – Kommission {kommission}",
+    text: "Sehr geehrte Damen und Herren,\n\nbitte liefern Sie uns folgende Artikel:\n\n{positionen}\n\nKommission: {kommission}\nKundennummer: {kundennummer}\nLieferanschrift: Airtec Kältetechnik GmbH, Max-Planck-Str. 2, 48599 Gronau\n\nBitte bestätigen Sie uns kurz den Liefertermin.\n\nVielen Dank und freundliche Grüße\n{name}\nAirtec Kältetechnik GmbH" };
+  const fillV = (t, v) => String(t || "").replace(/\{(\w+)\}/g, (x, k) => k in v ? v[k] : x);
+  function mailText(lief, pos, kommission) {
     const L = (data.lieferanten || []).find(l => norm(l.name) === norm(lief)) || {};
+    const V = Object.assign({}, STD_VORLAGE, data.bestellVorlage || {});
     const lines = pos.map(({ a, menge }) => `${menge} ${a.einh || "x"}  ${a.best || "(ohne Best.-Nr.)"}  ${a.bez}${a.gr ? " – " + a.gr : ""}${a.ve ? " (VE " + a.ve + ")" : ""}`);
+    const d = new Date(), v = { positionen: lines.join("\n"), kommission: String(kommission || "").trim(), kundennummer: L.kd || "", lieferant: lief,
+      name: AT.user.name, datum: `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}` };
+    const leer = line => [...line.matchAll(/\{(\w+)\}/g)].some(m => m[1] in v && v[m[1]] === "");
     return {
       an: L.mail || "", cc: L.cc || "",
-      betreff: `Bestellung Airtec Kältetechnik${L.kd ? " – Kd.-Nr. " + L.kd : ""}`,
-      text: `Sehr geehrte Damen und Herren,\n\nbitte liefern Sie uns folgende Artikel:\n\n${lines.join("\n")}\n\n` +
-        (L.kd ? `Kundennummer: ${L.kd}\n` : "") +
-        `Lieferanschrift: Airtec Kältetechnik GmbH, Max-Planck-Str. 2, 48599 Gronau\n\nBitte bestätigen Sie uns kurz den Liefertermin.\n\nVielen Dank und freundliche Grüße\n${AT.user.name}\nAirtec Kältetechnik GmbH`,
+      betreff: fillV(V.betreff, v).replace(/\s*[–-]\s*(Kommission|Kd\.?-?Nr\.?)?:?\s*$/, "").trim(),
+      text: fillV(String(V.text).split("\n").filter(l => !leer(l)).join("\n"), v),
     };
   }
-
   function openMail(lief, pos) {
-    const m = mailText(lief, pos);
+    let m = mailText(lief, pos, "Lager");
     const box = $("#lgOrder");
     box.innerHTML = `<section class="card lgmail"><h2>Bestellung an ${esc(lief)}</h2>
       <div class="hint" style="margin-top:0">${pos.length} Position${pos.length === 1 ? "" : "en"} – bitte prüfen und bei Bedarf ändern.</div>
       <label>An</label><input id="lmTo" value="${esc(m.an)}" placeholder="E-Mail des Lieferanten">
       <label>Kopie (CC)</label><input id="lmCc" value="${esc(m.cc)}">
+      <label>Kommission</label><input id="lmKom" value="Lager" placeholder="z. B. Baustelle / Auftrag">
       <label>Betreff</label><input id="lmSub" value="${esc(m.betreff)}">
       <label>Text</label><textarea id="lmText" rows="${Math.min(24, 14 + pos.length)}">${esc(m.text)}</textarea>
       ${data.direktSenden ? `<button class="bigbtn primary" id="lmSend">Absenden</button><button class="add" id="lmApp">Stattdessen im Mail-Programm öffnen</button>`
@@ -436,7 +443,7 @@
       <button class="add" id="lmX">Zurück zur Bestellliste</button></section>`;
     const g = s => box.querySelector(s);
     const payload = senden => ({ aktion: "bestellt", lieferant: lief, nrs: pos.map(p => p.a.nr), mengen: Object.fromEntries(pos.map(p => [p.a.nr, p.menge])),
-      senden, an: g("#lmTo").value.trim(), cc: g("#lmCc").value.trim(), betreff: g("#lmSub").value.trim(), text: g("#lmText").value });
+      senden, an: g("#lmTo").value.trim(), cc: g("#lmCc").value.trim(), betreff: g("#lmSub").value.trim(), text: g("#lmText").value, kommission: g("#lmKom").value.trim() });
     const done = async (senden, btn) => {
       if (senden && !g("#lmTo").value.trim()) { g("#lmTo").focus(); toast2("Bitte E-Mail-Adresse eintragen"); return; }
       btn.disabled = true; const t = btn.textContent; btn.textContent = senden ? "Wird gesendet …" : "Wird gespeichert …";
@@ -444,6 +451,13 @@
         data = await AT.api("lager", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload(senden)) });
         ls.set("lg_cache", data); toast2(senden ? `Bestellung an ${lief} gesendet ✓` : `Als bestellt markiert ✓`); paint();
       } catch (e) { toast2(e.message); btn.disabled = false; btn.textContent = t; }
+    };
+    // Kommission ändern → Betreff/Text neu, solange sie nicht von Hand geändert wurden
+    g("#lmKom").oninput = () => {
+      const n = mailText(lief, pos, g("#lmKom").value);
+      if (g("#lmSub").value === m.betreff) g("#lmSub").value = n.betreff;
+      if (g("#lmText").value === m.text) g("#lmText").value = n.text;
+      m = { ...m, betreff: n.betreff, text: n.text };
     };
     if (g("#lmSend")) g("#lmSend").onclick = e => done(true, e.target);
     g("#lmApp").onclick = () => {

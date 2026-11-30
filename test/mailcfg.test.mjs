@@ -61,6 +61,12 @@ assert.deepEqual([u.von, u.an, u.antwort], ["noreply@airtec.de", "buero@airtec.d
 const a = await alle(env);
 assert.deepEqual(Object.keys(a.bereiche), ["muell", "lager", "urlaub"]);
 assert.equal(a.bereiche.lager.werte.von, "kapp@airtec.de");
+// Bestellvorlage: Standard mit Kommission, eigener Text braucht {positionen}
+assert.match(a.bereiche.lager.werte.text, /Kommission: \{kommission\}/);
+await rejects(speichern(env, "lager", { von: "noreply@airtec.de", text: "Hallo ohne Artikel" }), /positionen/);
+const lv = await speichern(env, "lager", { von: "noreply@airtec.de", betreff: "", text: "Moin,\n{positionen}\nKom: {kommission}" });
+assert.match(lv.betreff, /Kommission \{kommission\}/); assert.equal(lv.text, "Moin,\n{positionen}\nKom: {kommission}");
+assert.deepEqual(await (await import("../lib/lager.js")).bestellVorlage(env), { betreff: lv.betreff, text: lv.text });
 // Lieferanten-Adressen: in die Lager-Excel (Blatt „Lieferanten“) – SharePoint nachgebildet
 const { act, load } = await import("../lib/lager.js");
 let datei = readFileSync(new URL("../vorlagen/Airtec_Lager.xlsx", import.meta.url));
