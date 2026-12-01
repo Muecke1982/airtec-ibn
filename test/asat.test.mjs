@@ -63,4 +63,15 @@ assert.equal((await daten(env, { name: "Elvin", rechte: ["asat"] })).verlauf.len
 // Artikel entfernen nur Büro
 await rejects(artikelLoeschen(env, nick, { id: v.artikel.at[0].id }), /Büro/);
 assert.equal((await artikelLoeschen(env, chr, { id: v.artikel.at[0].id })).artikel.at.length, 1);
+// PDF-Anhang und Ansprechpartner
+const PDF = Buffer.from("%PDF-1.4 test").toString("base64");
+await rejects(entnahme(env, nick, { lager: "at", positionen: [{ bez: "Rohr", menge: "1" }], pdf: "kaputt" }), /beschädigt/);
+await entnahme(env, nick, { lager: "at", positionen: [{ bez: "Rohr", menge: "1", einh: "m" }], ansprechpartner: "Herr Meier", pdf: PDF, pdfName: "Lagerentnahme_AT.pdf" });
+const mp = mails[mails.length - 1];
+assert.equal(mp.attachments.length, 1); assert.equal(mp.attachments[0].name, "Lagerentnahme_AT.pdf"); assert.equal(mp.attachments[0].contentBytes, PDF);
+assert.equal(mp.attachments[0]["@odata.type"], "#microsoft.graph.fileAttachment");
+assert.ok(mp.body.content.includes("Ansprechpartner (erhalten von): Herr Meier"));
+await dienste(env, nick, { firma: "as", baustelle: "Halle 3", ansprechpartner: "Frau Kurz", zeilen: [{ taetigkeit: "Wartung", von: "08:00", bis: "09:00" }], pdf: PDF });
+assert.match(mails[mails.length - 1].body.content, /Ansprechpartner: Frau Kurz/); assert.equal(mails[mails.length - 1].attachments[0].name, "Dokument.pdf");
+assert.equal(mails[0].attachments, undefined, "ohne PDF kein Anhang");
 console.log("AS/AT – Lagerentnahme und interne Dienste: alle Prüfungen bestanden.");

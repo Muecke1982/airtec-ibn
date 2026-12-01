@@ -35,7 +35,7 @@
   const korbLaden = () => { korb[lager] = ls.get(korbKey()) || []; };
   const korbSpeichern = () => ls.set(korbKey(), korb[lager]);
   let dienst = ls.get("as_dienst") || null;
-  const neuerDienst = () => ({ firma: "at", datum: heute(), person: (AT.user && AT.user.name) || "", baustelle: "", zeilen: [{ taetigkeit: "", von: "", bis: "" }], km: "", notiz: "" });
+  const neuerDienst = () => ({ firma: "at", datum: heute(), person: (AT.user && AT.user.name) || "", baustelle: "", ansprechpartner: "", zeilen: [{ taetigkeit: "", von: "", bis: "" }], km: "", notiz: "" });
 
   async function load() {
     if (laden || !navigator.onLine || !AT.user) return; laden = true;
@@ -74,7 +74,9 @@
         ${K.length ? K.map((p, i) => `<div class="asart"><span class="t">${esc(p.bez)}${p.nr ? `<small>${esc(p.nr)}</small>` : ""}</span>
           <input data-menge="${i}" value="${esc(p.menge)}" placeholder="Menge" inputmode="decimal"><span class="einh">${esc(p.einh || "")}</span>
           <button class="weg" data-raus="${i}" aria-label="entfernen">✕</button></div>`).join("") : `<div class="hint" style="margin-top:0">Noch leer – oben Artikel mit „+ Korb“ hinzufügen.</div>`}
-        ${K.length ? `<label>Baustelle / Kommission</label><input id="asBst" list="asBstL" value="${esc(ls.get("as_bst_" + lager) || "")}" placeholder="optional">
+        ${K.length ? `<label>Ansprechpartner <small>(wer hat die Ware bekommen?)</small></label><input id="asAp" list="asApL" value="${esc(ls.get("as_ap_" + lager) || "")}" placeholder="Name">
+          <datalist id="asApL">${((data && data.personen) || []).map(n => `<option>${esc(n)}</option>`).join("")}</datalist>
+          <label>Baustelle / Kommission</label><input id="asBst" list="asBstL" value="${esc(ls.get("as_bst_" + lager) || "")}" placeholder="optional">
           <datalist id="asBstL">${((data && data.baustellen) || []).map(b => `<option>${esc(b)}</option>`).join("")}</datalist>
           <label>Bemerkung</label><textarea id="asNotiz" rows="2" placeholder="optional">${esc(ls.get("as_notiz_" + lager) || "")}</textarea>
           <button class="bigbtn primary" id="asSend" style="margin-top:12px">📧 Entnahme an ${NAMEN[lager]} senden</button>
@@ -90,6 +92,7 @@
       <label>Für Firma</label><select id="dFirma"><option value="at" ${D.firma === "at" ? "selected" : ""}>AT</option><option value="as" ${D.firma === "as" ? "selected" : ""}>AS</option></select>
       <div class="row"><div><label>Datum</label><input type="date" id="dDatum" value="${esc(D.datum)}"></div>
         <div><label>Ausgeführt von</label><select id="dPerson">${[...new Set([D.person, ...((data && data.personen) || [])].filter(Boolean))].map(n => `<option ${n === D.person ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div></div>
+      <label>Ansprechpartner <small>(vor Ort / Auftraggeber)</small></label><input id="dAp" value="${esc(D.ansprechpartner || "")}" placeholder="Name">
       <label>Baustelle</label><input id="dBst" list="dBstL" value="${esc(D.baustelle)}" placeholder="Bauvorhaben / Ort">
       <datalist id="dBstL">${((data && data.baustellen) || []).map(b => `<option>${esc(b)}</option>`).join("")}</datalist>
       <label>Tätigkeiten</label>
@@ -118,6 +121,36 @@
     bind();
   }
 
+  /* ---------- PDF (Vorlage: app/pdfvorlage.js) ---------- */
+  const deDatum = iso => iso ? iso.split("-").reverse().join(".") : "";
+  function pdfEntnahme(b) {
+    const L = NAMEN[b.lager];
+    return AT.pdfVorlage({
+      titel: `Lagerentnahme bei ${L} – Verrechnung intern`, zeile: `Lagerentnahme ${L}${b.baustelle ? "  ·  " + b.baustelle : ""}  ·  ${deDatum(heute())}`,
+      kopf: [["Lager", L], ["Datum", deDatum(heute())], ["Entnommen von", AT.user.name], ["Ansprechpartner", b.ansprechpartner], ["Baustelle / Kommission", b.baustelle]],
+      tabellen: [{ titel: "Artikel", head: ["Pos.", "Art.-Nr.", "Artikel", "Menge", "Einheit"],
+        body: b.positionen.map((p, i) => [String(i + 1), p.nr || "", p.bez, { content: p.menge, styles: { halign: "right", fontStyle: "bold" } }, p.einh || ""]),
+        spalten: { 0: { cellWidth: 11, halign: "center" }, 1: { cellWidth: 24 }, 3: { cellWidth: 18 }, 4: { cellWidth: 18 } } }],
+      bemerkung: b.notiz, datei: ["Lagerentnahme", L, b.baustelle],
+    });
+  }
+  const dauer = z => { const m = /^(\d{1,2}):(\d{2})$/, a = String(z.von).match(m), b = String(z.bis).match(m); if (!a || !b) return 0;
+    let d = (+b[1] * 60 + +b[2]) - (+a[1] * 60 + +a[2]); if (d <= 0) d += 1440; return d; };
+  const hm = min => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
+  function pdfDienste(D) {
+    const F = D.firma === "as" ? "AS" : "AT", Z = D.zeilen.filter(z => z.taetigkeit || z.von || z.bis), sum = Z.reduce((s, z) => s + dauer(z), 0);
+    return AT.pdfVorlage({
+      titel: `Interne Dienste für ${F} – Verrechnung intern`, zeile: `Interne Dienste ${F}  ·  ${D.baustelle}  ·  ${deDatum(D.datum)}`,
+      kopf: [["Firma", F], ["Datum", deDatum(D.datum)], ["Ausgeführt von", D.person], ["Ansprechpartner", D.ansprechpartner], ["Baustelle", D.baustelle],
+        ["Gefahrene Kilometer", D.km ? String(D.km).replace(".", ",") + " km" : "–"]],
+      tabellen: [{ titel: "Tätigkeiten", head: ["Pos.", "Tätigkeit", "von", "bis", "Std."],
+        body: Z.map((z, i) => [String(i + 1), z.taetigkeit, z.von, z.bis, { content: hm(dauer(z)), styles: { halign: "right" } }]),
+        fuss: [{ content: "Arbeitszeit gesamt", colSpan: 4 }, { content: hm(sum), styles: { halign: "right" } }],
+        spalten: { 0: { cellWidth: 11, halign: "center" }, 2: { cellWidth: 17 }, 3: { cellWidth: 17 }, 4: { cellWidth: 17 } } }],
+      bemerkung: D.notiz, datei: ["Interne_Dienste", F, D.baustelle, D.person],
+    });
+  }
+
   async function senden(btn, body, danach) {
     if (busy) return; busy = true; btn.disabled = true; const txt = btn.textContent; btn.textContent = "Wird gesendet …";
     try { data = await AT.api("asat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); ls.set("as_cache", data);
@@ -144,25 +177,30 @@
         if (!b.classList.contains("sure")) { b.classList.add("sure"); b.textContent = "entfernen?"; return; }
         try { data = await AT.api("asat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aktion: "artikel_loeschen", id: +b.dataset.artweg }) }); paint(); } catch (e) { say(e.message); } });
       const bst = $("#asBst"); if (bst) bst.oninput = () => ls.set("as_bst_" + lager, bst.value);
+      const ap = $("#asAp"); if (ap) ap.oninput = () => ls.set("as_ap_" + lager, ap.value);
       const no = $("#asNotiz"); if (no) no.oninput = () => ls.set("as_notiz_" + lager, no.value);
       const le = $("#asLeeren"); if (le) le.onclick = () => { if (!le.classList.contains("sure")) { le.classList.add("sure"); le.textContent = "Wirklich leeren?"; return; } korb[lager] = []; korbSpeichern(); paint(); };
       const se = $("#asSend"); if (se) se.onclick = () => {
         const ohne = K.findIndex(p => !String(p.menge).trim()); if (ohne >= 0) { say("Bitte bei jedem Artikel die Menge eintragen"); root.querySelector(`[data-menge="${ohne}"]`).focus(); return; }
-        senden(se, { aktion: "entnahme", lager, positionen: K, baustelle: $("#asBst").value.trim(), notiz: $("#asNotiz").value.trim() },
-          () => { korb[lager] = []; korbSpeichern(); ls.del("as_notiz_" + lager); });
+        const body = { aktion: "entnahme", lager, positionen: K, baustelle: $("#asBst").value.trim(), ansprechpartner: $("#asAp").value.trim(), notiz: $("#asNotiz").value.trim() };
+        let p; try { p = pdfEntnahme(body); } catch (e) { say("PDF konnte nicht erstellt werden: " + e.message); return; }
+        senden(se, { ...body, pdf: p.base64, pdfName: p.name }, () => { korb[lager] = []; korbSpeichern(); ls.del("as_notiz_" + lager); ls.del("as_ap_" + lager); });
       };
     }
     if (modus === "dienste" && data) {
       const D = dienst, merk = () => ls.set("as_dienst", D);
       const feld = (id, k, neu) => { const e = $(id); e.oninput = e.onchange = () => { D[k] = e.value; merk(); if (neu) paint(); }; };
-      feld("#dFirma", "firma", true); feld("#dDatum", "datum"); feld("#dPerson", "person"); feld("#dBst", "baustelle"); feld("#dKm", "km"); feld("#dNotiz", "notiz");
+      feld("#dFirma", "firma", true); feld("#dDatum", "datum"); feld("#dPerson", "person"); feld("#dBst", "baustelle"); feld("#dAp", "ansprechpartner"); feld("#dKm", "km"); feld("#dNotiz", "notiz");
       root.querySelectorAll("[data-z]").forEach(e => { e.oninput = () => { D.zeilen[+e.dataset.z][e.dataset.f] = e.value; merk(); };
         if (e.type === "time") e.onchange = () => { D.zeilen[+e.dataset.z][e.dataset.f] = e.value; merk(); paint(); }; });
       root.querySelectorAll("[data-zweg]").forEach(b => b.onclick = () => { D.zeilen.splice(+b.dataset.zweg, 1); merk(); paint(); });
       $("#dZeile").onclick = () => { const l = D.zeilen[D.zeilen.length - 1]; D.zeilen.push({ taetigkeit: "", von: l && l.bis || "", bis: "" }); merk(); paint();
         const n = root.querySelector(`[data-z="${D.zeilen.length - 1}"][data-f="taetigkeit"]`); if (n) n.focus(); };
       const dn = $("#dNeu"); dn.onclick = () => { if (!dn.classList.contains("sure")) { dn.classList.add("sure"); dn.textContent = "Wirklich leeren?"; return; } dienst = neuerDienst(); ls.del("as_dienst"); paint(); };
-      $("#dSend").onclick = e => senden(e.target, { aktion: "dienste", ...D }, () => { dienst = neuerDienst(); ls.del("as_dienst"); });
+      $("#dSend").onclick = e => {
+        let p; try { p = pdfDienste(D); } catch (x) { say("PDF konnte nicht erstellt werden: " + x.message); return; }
+        senden(e.target, { aktion: "dienste", ...D, pdf: p.base64, pdfName: p.name }, () => { dienst = neuerDienst(); ls.del("as_dienst"); });
+      };
     }
   }
 
