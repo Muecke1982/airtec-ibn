@@ -10,7 +10,7 @@
   const say = window.AT.say;
   // Rechte – gleiche Schlüssel wie lib/rechte.js
   const RECHTE = [
-    ["Bereiche", [["wochenplan", "Wochenplan"], ["protokolle", "Protokolle"], ["maschinen", "Maschinen"], ["lager", "Lager (Material melden)"], ["autos", "Autos"]]],
+    ["Bereiche", [["wochenplan", "Wochenplan"], ["protokolle", "Protokolle"], ["maschinen", "Maschinen"], ["lager", "Lager (Material melden)"], ["asat", "AS/AT (Lagerentnahme, interne Dienste)"], ["autos", "Autos"]]],
     ["Zusatzrechte", [["hinweise", "Büro"], ["plan_aendern", "Wochenplan ändern (Tagesbrett, krank)"], ["urlaub", "Urlaub im Team sehen"],
       ["maschinen_buero", "Maschinen (Büro)"], ["lager_bestellen", "Lager bestellen"], ["autos_verwalten", "Autos verwalten"], ["leitern", "Leitern prüfen (befähigte Person)"],["personal", "Mitarbeiter-Infos (Führerschein, Urlaubstage)"], ["qr", "QR-Codes zuordnen"], ["stammdaten", "Stammdaten pflegen"], ["mitarbeiter", "Mitarbeiter verwalten"], ["mappen", "Baustellenmappen schließen & archivieren"], ["protokoll_verlauf", "Protokoll-Verlauf sehen (wer hat was abgelegt)"]]],
   ];

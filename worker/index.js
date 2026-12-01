@@ -21,6 +21,7 @@ import * as typenschild from "../functions/api/typenschild.js";
 import * as push from "../functions/api/push.js";
 import * as leitern from "../functions/api/leitern.js";
 import * as baustellen from "../functions/api/baustellen.js";
+import * as asat from "../functions/api/asat.js";
 import { pruefen as autosPruefen } from "../lib/autos.js";
 import { pruefen as leiternPruefen } from "../lib/leitern.js";
 import { pruefen as fuehrerscheinPruefen } from "../lib/personal.js";
@@ -37,6 +38,8 @@ import { json } from "../lib/graph.js";
 const routes = {
   "POST /api/upload": upload.onRequestPost,
   "GET /api/upload": upload.onRequestGet,
+  "GET /api/asat": asat.onRequestGet,
+  "POST /api/asat": asat.onRequestPost,
   "GET /api/stamm": stamm.onRequestGet,
   "GET /api/status": status.onRequestGet,
   "POST /api/login": login.onRequestPost,
