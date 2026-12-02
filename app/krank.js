@@ -200,7 +200,9 @@
     .krwk button{flex:1;border:0;border-radius:12px;background:#fff;color:var(--blue);font:inherit;font-size:14.5px;font-weight:700;padding:9px 6px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
     .kpdays input{display:none} .kpdays b{font-size:14px}
     .kpleute{display:flex;flex-wrap:wrap;gap:6px 14px;margin:4px 0 8px} .kpleute label{display:flex;gap:6px;align-items:center;margin:0;color:var(--ink);font-size:14.5px}
-    .kpwk{font-size:12.5px;font-weight:700;color:var(--mut);margin-top:6px}`;
+    .kpwk{font-size:12.5px;font-weight:700;color:var(--mut);margin-top:6px}
+    .abzr{display:flex;align-items:center;gap:8px;margin-top:4px} .abzr input{flex:1;min-width:0;margin:0} .abzr span{color:var(--mut);font-size:14px}
+    #krAbs{margin-top:8px}`;
   document.head.appendChild(css);
 
   async function open(day) {
@@ -300,6 +302,7 @@
         </section>`;
       }).join("")}
       <button class="add" id="krNew">+ neue Baustelle / Einsatz</button>
+      <button class="add" id="krAbs">🤒 Krank / 🌴 Urlaub / 🏠 Frei für mehrere Tage</button>
       <section class="card krzone krfree" data-to="${OFF}"><h3>Nicht eingeplant</h3><div class="krchips">${freiSicht.map(chip).join("") || `<span class="krempty">${st.sel ? "hierher tippen" : "niemand"}</span>`}</div>
         ${ausZahl || (st.zeigeAus && G.free.some(n => hid.has(n))) ? `<div class="kracts"><button class="krlink" id="krAus">${st.zeigeAus ? "Ausgeblendete wieder ausblenden" : `+ ${ausZahl} ausgeblendete zeigen (z. B. Praktikant)`}</button></div>` : ""}</section>
       ${FIX.map(([to, name, ic, cls]) => `<section class="card krzone ${cls}" data-to="${to}"><h3>${ic} ${name}</h3><div class="krchips">${G.fixed[to].map(chip).join("") || `<span class="krempty">${st.sel ? "hierher tippen" : "niemand"}</span>`}</div></section>`).join("")}
@@ -433,6 +436,123 @@
     return true;
   }
 
+  /* ---------- Krank / Urlaub / Frei: mehrere Mitarbeiter an mehreren Tagen auf einmal ---------- */
+  // Tage-Raster Mo–Fr zum freien Wählen (auch der aktuelle Tag); w = Wochen ab der Woche von st.day
+  function abwRaster(wahl, w) {
+    const mon = addDays(W.monOf(st.day), 7 * w);
+    return `<div class="kpwk">KW ${W.isoWeek(mon).week}${w === 0 ? "" : w === 1 ? " (nächste Woche)" : ""}</div><div class="kpdays">${[0, 1, 2, 3, 4].map(i => {
+      const d = addDays(mon, i), hol = holiday(d);
+      return `<label class="${wahl.has(d) ? "on" : ""}${d === st.day ? " fest" : ""}" title="${esc(hol)}"><input type="checkbox" data-d="${d}" ${wahl.has(d) ? "checked" : ""}><span>${WT[i].slice(0, 2)}</span><b>${dShort(d).slice(0, 3)}</b>${hol ? "<small>🎉</small>" : d === st.day ? "<small>dieser</small>" : ""}</label>`;
+    }).join("")}</div>`;
+  }
+  // Werktage (ohne Feiertage) von–bis
+  function werktage(von, bis) {
+    const out = [];
+    if (!von || !bis || bis < von) return out;
+    for (let d = von; d <= bis && out.length < 130; d = addDays(d, 1)) if (wd(d) < 5 && !holiday(d)) out.push(d);
+    return out;
+  }
+
+  async function abwesenheit() {
+    if (offen()) {
+      if (!(await frage2("Erst speichern?", `<p style="font-size:15px">Vorher werden die Änderungen für ${esc(label(st.day))} gespeichert.</p>`, "Speichern & weiter"))) return;
+      try { await save(); } catch (e) { toast2(e.message); return; }
+    }
+    const hid = W.hiddenOf(st.data);
+    const alle = (st.data.spalten || []).filter(n => !hid.has(n) || n === st.sel);
+    const wahl = new Set(wd(st.day) < 5 ? [st.day] : []), leute = new Set(st.sel ? [st.sel] : []);
+    let art = "Krank";
+    const auswahl = await new Promise(res => {
+      const sh = document.createElement("div");
+      sh.className = "bssheet";
+      sh.innerHTML = `<div class="bsbox efbox"><h3>Krank / Urlaub / Frei eintragen</h3>
+        <div class="efart">${FIX.map(([, name, ic]) => `<button type="button" data-a="${name}">${ic} ${name}</button>`).join("")}</div>
+        <div class="eflist">
+          <div class="kpwk">Wer?</div>
+          <div class="kpleute">${alle.map(n => `<label><input type="checkbox" data-n="${esc(n)}" ${leute.has(n) ? "checked" : ""}> ${W.tagged(st.data, n)}</label>`).join("")}</div>
+          <div class="kpwk">An welchen Tagen? <small style="font-weight:400">(antippen)</small></div>
+          <div id="abRaster"></div>
+          <div class="kpwk">Oder längerer Zeitraum</div>
+          <div class="abzr"><input type="date" id="abVon" value="${st.day}"><span>bis</span><input type="date" id="abBis"></div>
+          <div class="hint" id="abSum" style="margin:6px 0 0"></div>
+          <div class="hint" style="margin:4px 0 0">Wochenenden und Feiertage werden beim Zeitraum übersprungen. Was an den Tagen schon eingetragen ist, wird vorher angezeigt.</div>
+        </div>
+        <div class="efbtns"><button class="bigbtn primary" id="abOk">Weiter</button><button class="add" id="abX" style="margin:0">Abbrechen</button></div></div>`;
+      document.body.appendChild(sh);
+      const q = s => sh.querySelector(s);
+      let zeitraum = null;   // Tage aus von–bis (ersetzt die Auswahl im Raster)
+      const malen = () => {
+        sh.querySelectorAll("[data-a]").forEach(b => b.classList.toggle("on", b.dataset.a === art));
+        q("#abRaster").innerHTML = abwRaster(wahl, 0) + abwRaster(wahl, 1);
+        q("#abRaster").querySelectorAll("[data-d]").forEach(c => c.onchange = () => {
+          zeitraum = null; q("#abBis").value = "";
+          c.checked ? wahl.add(c.dataset.d) : wahl.delete(c.dataset.d); malen();
+        });
+        const t = [...wahl].sort();
+        q("#abSum").innerHTML = t.length ? `<b>${t.length} Tag${t.length === 1 ? "" : "e"}</b> gewählt${t.length > 1 ? ` (${dShort(t[0])} – ${dShort(t[t.length - 1])})` : ""} · <b>${leute.size}</b> Person${leute.size === 1 ? "" : "en"}` : "Noch kein Tag gewählt.";
+      };
+      const zr = () => {
+        const v = q("#abVon").value, b = q("#abBis").value;
+        if (!v || !b) return;
+        if (b < v) { toast2("„bis“ liegt vor „von“"); return; }
+        zeitraum = werktage(v, b);
+        wahl.clear(); zeitraum.forEach(d => wahl.add(d)); malen();
+      };
+      q("#abVon").onchange = zr; q("#abBis").onchange = zr;
+      sh.querySelectorAll("[data-a]").forEach(b => b.onclick = () => { art = b.dataset.a; malen(); });
+      sh.querySelectorAll("[data-n]").forEach(c => c.onchange = () => { c.checked ? leute.add(c.dataset.n) : leute.delete(c.dataset.n); malen(); });
+      malen();
+      const fertig = v => { sh.remove(); res(v); };
+      q("#abOk").onclick = () => {
+        if (!leute.size) return toast2("Bitte mindestens einen Mitarbeiter anhaken");
+        if (!wahl.size) return toast2("Bitte mindestens einen Tag wählen");
+        fertig({ art, leute: alle.filter(n => leute.has(n)), tage: [...wahl].sort() });
+      };
+      q("#abX").onclick = () => fertig(null);
+      sh.addEventListener("click", e => { if (e.target === sh) fertig(null); });
+    });
+    if (!auswahl) return;
+    if (await abwEintragen(auswahl)) open(st.day);
+  }
+
+  // prüfen, anzeigen, schreiben (bei vielen Einträgen in mehreren Paketen)
+  async function abwEintragen({ art, leute, tage }) {
+    const stamp = new Date().toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
+    const aend = [], ersetzt = [], fest = [], bleibt = [], fehlt = [], wochen = new Map();
+    for (const d of tage) {
+      const wk = W.monOf(d);
+      let data;
+      try { if (!wochen.has(wk)) wochen.set(wk, await W.week(d, true)); data = wochen.get(wk); } catch (e) { toast2(e.message); return false; }
+      if (data.fehlt) { fehlt.push(`KW ${data.kw}`); continue; }
+      const t = W.dayOf(data, d);
+      for (const n of leute) {
+        const prev = (t && t.e[n]) || "", a = W.absence(prev), kurz = `${WT[wd(d)].slice(0, 2)} ${dShort(d)} ${n}`;
+        if (a === art) continue;
+        if (a === "Feiertag") { bleibt.push(`${kurz}: ${prev}`); continue; }
+        if (prev) { const pm = W.metaOf(data, d, prev); (pm && pm.fix ? fest : ersetzt).push(`${kurz}: ${prev}`); }
+        aend.push({ datum: d, name: n, wert: art,
+          notiz: (prev ? `vorher: ${prev} – ` : "") + (art === "Krank" ? "Krank gemeldet" : art + " eingetragen") + ` von ${AT.user.name} am ${stamp}` });
+      }
+    }
+    const fehltTxt = [...new Set(fehlt)];
+    if (!aend.length) { toast2(fehltTxt.length ? `Kein Blatt für ${fehltTxt.join(", ")}` : `Steht schon so im Plan`); return false; }
+    const liste = l => `<ul style="margin:4px 0 8px;padding-left:18px;font-size:14px">${l.slice(0, 40).map(x => `<li>${esc(x)}</li>`).join("")}${l.length > 40 ? `<li>… und ${l.length - 40} weitere</li>` : ""}</ul>`;
+    const nTage = new Set(aend.map(a => a.datum)).size, ic = (FIX.find(f => f[1] === art) || [])[2] || "";
+    const html = `<p style="font-size:15px">${ic} <b>${esc(art)}</b> für ${leute.map(esc).join(", ")} an <b>${nTage}</b> Tag${nTage === 1 ? "" : "en"} (${aend.length} Eintr${aend.length === 1 ? "ag" : "äge"}).</p>`
+      + (fest.length ? `<p style="font-size:15px;color:#b3261e"><b>📌 Feste Termine werden ersetzt – nur nach Rücksprache!</b></p>${liste(fest)}` : "")
+      + (ersetzt.length ? `<p style="font-size:14px;margin-bottom:0">Wird ersetzt (bleibt als Notiz in der Tabelle):</p>${liste(ersetzt)}` : "")
+      + (bleibt.length ? `<p style="font-size:14px;margin-bottom:0">Bleibt stehen:</p>${liste(bleibt)}` : "")
+      + (fehltTxt.length ? `<p style="font-size:14px">⚠ Kein Blatt in der Tabelle für ${esc(fehltTxt.join(", "))} – diese Tage werden übersprungen.</p>` : "");
+    if (!(await frage2(`${art} eintragen?`, html, fest.length ? "Ja, abgesprochen" : "Eintragen"))) return false;
+    try {
+      for (let i = 0; i < aend.length; i += 80)
+        await AT.api("plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aenderungen: aend.slice(i, i + 80) }) });
+    } catch (e) { toast2(e.message); return false; }
+    [...new Set(aend.map(a => a.datum))].forEach(d => W.forget(d));
+    toast2(`${ic} ${aend.length} Eintr${aend.length === 1 ? "ag" : "äge"} „${art}“ gespeichert`);
+    return true;
+  }
+
   // Tag wechseln: bei ungespeicherten Änderungen erst fragen
   async function goDay(day) {
     if (offen()) {
@@ -556,6 +676,7 @@
       if (ok || !offen()) open(st.day);   // Tag evtl. schon gespeichert, auch wenn weitere Tage scheiterten
       else setTimeout(() => toast2("Nur für diesen Tag übernommen – bitte noch speichern"), 2500);
     };
+    $("#krAbs").onclick = () => abwesenheit();
     $("#krReset").onclick = () => { st.cur = { ...st.orig }; st.extra = []; st.gone = []; st.sel = null; st.meta = JSON.parse(JSON.stringify(st.origMeta)); paint(); };
     $("#krClose").onclick = () => {
       if (offen() && !confirm("Ungespeicherte Änderungen verwerfen?")) return;
