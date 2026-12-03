@@ -202,7 +202,11 @@
     .kpleute{display:flex;flex-wrap:wrap;gap:6px 14px;margin:4px 0 8px} .kpleute label{display:flex;gap:6px;align-items:center;margin:0;color:var(--ink);font-size:14.5px}
     .kpwk{font-size:12.5px;font-weight:700;color:var(--mut);margin-top:6px}
     .abzr{display:flex;align-items:center;gap:8px;margin-top:4px} .abzr input{flex:1;min-width:0;margin:0} .abzr span{color:var(--mut);font-size:14px}
-    #krAbs{margin-top:8px}`;
+    #krAbs{margin-top:8px}
+    .krhint:has(.krquick){flex-direction:column;align-items:stretch}
+    .krhtop{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .krquick{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+    .krquick button{flex:1 1 auto;background:#fff;color:var(--ink);font-weight:600;font-size:14px;padding:7px 8px}`;
   document.head.appendChild(css);
 
   async function open(day) {
@@ -287,7 +291,8 @@
         ${hol ? `<div class="krhol">🎉 Feiertag: <b>${esc(hol)}</b>${names.some(n => W.absence(st.cur[n]) !== "Feiertag") ? `<button class="krholbtn" id="krHol">Alle auf „Feiertag“ setzen</button>` : ""}</div>` : ""}
       </section>
       ${st.fehlt ? `<section class="card"><div class="lerr">Für KW ${st.data.kw} gibt es noch kein Blatt in der Tabelle.</div></section>` : ""}
-      <div class="krhint${st.sel ? "" : " hide"}">${st.sel ? `<b>${esc(st.sel)}</b> ausgewählt – jetzt Ziel antippen <button id="krDesel">✕</button>` : ""}</div>
+      <div class="krhint${st.sel ? "" : " hide"}">${st.sel ? `<div class="krhtop"><span><b>${esc(st.sel)}</b> ausgewählt – jetzt Ziel antippen</span><button id="krDesel">✕</button></div>
+        <div class="krquick">${FIX.map(([to, name, ic]) => `<button data-quick="${to}">${ic} ${name}</button>`).join("")}<button id="krQAbs">📅 mehrere Tage …</button></div>` : ""}</div>
       ${G.teams.map(t => {
         const off = isOffice(t.ort), bd = badge(t, off);
         const lost = names.filter(x => st.orig[x] && norm(st.orig[x]) === norm(t.ort) && !t.leute.includes(x));
@@ -571,6 +576,9 @@
     $("#krWNext").onclick = () => goDay(addDays(st.day, 7));
     $("#krDay").onchange = e => { if (e.target.value && e.target.value !== st.day) goDay(e.target.value); else e.target.value = st.day; };
     if ($("#krDesel")) $("#krDesel").onclick = () => { st.sel = null; paint(); };
+    // Schnellknöpfe in der Auswahl-Leiste: ausgewählten Mitarbeiter direkt auf Krank / Urlaub / Frei setzen
+    view.querySelectorAll("[data-quick]").forEach(b => b.onclick = e => { e.stopPropagation(); if (st.sel) moveTo(st.sel, b.dataset.quick); });
+    if ($("#krQAbs")) $("#krQAbs").onclick = e => { e.stopPropagation(); abwesenheit(); };
     if ($("#krHol")) $("#krHol").onclick = () => { for (const n of st.data.spalten || []) st.cur[n] = "Feiertag"; st.sel = null; paint(); toast2("Alle auf „Feiertag“ gesetzt – zum Übernehmen speichern"); };
     view.querySelectorAll(".krchip").forEach(b => b.onclick = e => {
       e.stopPropagation();
