@@ -24,7 +24,7 @@ const rows = await all(env, "SELECT name, admin, rechte FROM mitarbeiter ORDER B
 assert.equal(rows[0].admin, 1, "Sebastian Stern wird Admin");
 assert.equal(rows.filter(r => r.admin).length, 1);
 assert.ok(rows[1].rechte.includes("mitarbeiter") && !rows[1].admin, "früheres Büro = alle Rechte");
-assert.equal(rows[2].rechte, "wochenplan,protokolle,maschinen,lager,autos,asat", "Monteur = Bereiche (inkl. Autos ab Migration 7, AS/AT ab Migration 21)");
+assert.equal(rows[2].rechte, "wochenplan,protokolle,maschinen,lager,autos,asat,au", "Monteur = Bereiche (inkl. Autos ab Migration 7, AS/AT ab 21, AU ab 22)");
 assert.ok(rows[1].rechte.includes("autos_verwalten"), "Büro bekommt Autos verwalten");
 assert.ok(rows[1].rechte.includes("leitern") && !rows[2].rechte.includes("leitern"), "Büro bekommt Leitern prüfen (Migration 14), Monteur nicht");
 console.log(rows.map(r => `${r.name}: ${r.admin ? "Admin" : r.rechte}`).join("\n"));

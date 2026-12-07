@@ -435,7 +435,7 @@ button,select,label,a{touch-action:manipulation}
   <div class="t"><span class="hdrline"><span id="hdrNow"></span><i id="hdrLamp" class="lamp" title="Verbindung wird geprüft …" role="img" aria-label="Verbindung wird geprüft"></i></span><small id="hdrType" data-mod="protokolle">Anlagentyp wählen</small><small data-mod="wochenplan" class="hide">Wochenplan</small><small data-mod="maschinen" class="hide">Maschinen</small><small data-mod="lager" class="hide">Lager</small><small data-mod="baustellen" class="hide">Baustellen</small></div>
   <button class="iconbtn" id="btnSettings" aria-label="Einstellungen">⚙︎</button>
 </header>
-<nav class="tabs" id="tabs"><button data-tab="start">Start</button><button data-tab="wochenplan">Wochenplan</button><button data-tab="protokolle">Protokolle</button><button data-tab="maschinen">Maschinen</button><button data-tab="lager">Lager</button><button data-tab="asat">AS/AT</button><button data-tab="baustellen">Baustellen</button></nav>
+<nav class="tabs" id="tabs"><button data-tab="start">Start</button><button data-tab="wochenplan">Wochenplan</button><button data-tab="protokolle">Protokolle</button><button data-tab="maschinen">Maschinen</button><button data-tab="lager">Lager</button><button data-tab="asat">AS/AT</button><button data-tab="au">AU</button><button data-tab="baustellen">Baustellen</button></nav>
 <main id="stView" data-mod="start" class="hide"></main>
 <main id="wpView" data-mod="wochenplan" class="hide"></main>
 <main id="maView" data-mod="maschinen" class="hide"></main>
@@ -1663,6 +1663,7 @@ if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch
 <script src="/pdfvorlage.js"></script>
 <script src="/lager.js"></script>
 <script src="/asat.js"></script>
+<script src="/au.js"></script>
 <script src="/baustellen.js"></script>
 <script src="/aufmass.js"></script>
 <script src="/parken.js"></script>

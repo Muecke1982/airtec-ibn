@@ -9,7 +9,7 @@
   const tabBtn = document.createElement("button");
   tabBtn.dataset.tab = "logbuch"; tabBtn.textContent = "Logbuch";
   tabBtn.onclick = () => AT.tab("logbuch");
-  const lager = document.querySelector('#tabs button[data-tab="asat"]') || document.querySelector('#tabs button[data-tab="lager"]');   // hinter Lager und AS/AT
+  const lager = document.querySelector('#tabs button[data-tab="au"]') || document.querySelector('#tabs button[data-tab="asat"]') || document.querySelector('#tabs button[data-tab="lager"]');   // hinter Lager und AS/AT
   if (lager) lager.after(tabBtn); else document.getElementById("tabs").appendChild(tabBtn);
 
   const view = document.createElement("main");

@@ -22,6 +22,7 @@ import * as push from "../functions/api/push.js";
 import * as leitern from "../functions/api/leitern.js";
 import * as baustellen from "../functions/api/baustellen.js";
 import * as asat from "../functions/api/asat.js";
+import * as au from "../functions/api/au.js";
 import { pruefen as autosPruefen } from "../lib/autos.js";
 import { pruefen as leiternPruefen } from "../lib/leitern.js";
 import { pruefen as fuehrerscheinPruefen } from "../lib/personal.js";
@@ -40,6 +41,8 @@ const routes = {
   "GET /api/upload": upload.onRequestGet,
   "GET /api/asat": asat.onRequestGet,
   "POST /api/asat": asat.onRequestPost,
+  "GET /api/au": au.onRequestGet,
+  "POST /api/au": au.onRequestPost,
   "GET /api/stamm": stamm.onRequestGet,
   "GET /api/status": status.onRequestGet,
   "POST /api/login": login.onRequestPost,

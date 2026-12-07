@@ -59,7 +59,7 @@ assert.deepEqual([u.von, u.an, u.antwort], ["noreply@airtec.de", "buero@airtec.d
 
 // Überblick für die Verwaltung
 const a = await alle(env);
-assert.deepEqual(Object.keys(a.bereiche), ["muell", "lager", "entnahme_ak", "entnahme_at", "entnahme_as", "dienste_at", "dienste_as", "urlaub"]);
+assert.deepEqual(Object.keys(a.bereiche), ["muell", "lager", "entnahme_ak", "entnahme_at", "entnahme_as", "dienste_at", "dienste_as", "au", "urlaub"]);
 assert.equal(a.bereiche.lager.werte.von, "kapp@airtec.de");
 // Bestellvorlage: Standard mit Kommission, eigener Text braucht {positionen}
 assert.match(a.bereiche.lager.werte.text, /Kommission: \{kommission\}/);
