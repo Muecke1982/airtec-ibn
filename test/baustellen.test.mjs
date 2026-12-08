@@ -122,4 +122,17 @@ await assert.rejects(aktion(env, max, { aktion: "umbenennen", id: essen.id, name
 await assert.rejects(aktion(env, buero, { aktion: "umbenennen", id: essen.id, name: "bochum drv" }), e => e.status === 409);
 assert.equal((await aktion(env, buero, { aktion: "umbenennen", id: essen.id, name: "Essen Klinik" })).name, "Essen Klinik");
 
+// Neue Baustelle direkt anlegen (mit Projektnummer); gleiche Projektnummer = gleiche Mappe, auch bei anderer Schreibweise
+const rewe = await aktion(env, max, { aktion: "anlegen", name: "Rewe, Hattingen", projekt: "P-900" });
+assert.equal(rewe.projekt, "P-900");
+assert.equal(rewe.eintraege.length, 0, "angelegt ohne Eintrag");
+assert.equal((await aktion(env, tom, { aktion: "eintrag", baustelle: "Rewe Hatingen", projekt: "P-900", text: "Tippfehler im Namen" })).id, rewe.id);
+assert.equal(await dokumentMerken(env, "Tom", { baustelle: "REWE Markt Hattingen", art: "IBN", name: "x.pdf", projekt: "P-900" }), rewe.id);
+assert.equal((await aktion(env, max, { aktion: "anlegen", name: "rewe,  hattingen" })).id, rewe.id, "gleicher Name → keine zweite Mappe");
+// Projektnummer: fehlt sie, darf jeder sie eintragen – ändern nur das Büro
+const ohneNr = await aktion(env, max, { aktion: "anlegen", name: "Aldi, Witten" });
+assert.equal((await aktion(env, max, { aktion: "projekt", id: ohneNr.id, projekt: "P-1" })).projekt, "P-1");
+await assert.rejects(aktion(env, max, { aktion: "projekt", id: ohneNr.id, projekt: "P-2" }), e => e.status === 403);
+assert.equal((await aktion(env, buero, { aktion: "projekt", id: ohneNr.id, projekt: "P-2" })).projekt, "P-2");
+
 console.log("✓ Baustellen");

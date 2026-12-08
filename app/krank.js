@@ -122,6 +122,9 @@
     return new Promise(res => {
       let art = (init && init.art) || "baustelle";
       const wahl = new Set();
+      const AE = window.ATaehnlich, B = AT.baustellen;
+      // „Baustelle, Ort“ getrennt eingeben (Ort = Teil nach dem letzten Komma)
+      const g = art === "info" || !AE ? { name: (init && init.titel) || "", ort: "" } : AE.teilen((init && init.titel) || "");
       const extHtml = !ext ? "" : ext.team ? `<div class="kpwk">Für wen?</div>
           <div class="kpleute">${ext.team.map(n => `<label><input type="checkbox" data-n="${esc(n)}" checked> ${W.tagged(st.data, n)}</label>`).join("")}</div>
           <div class="hint" style="margin:0">Wer nicht angehakt ist, bleibt nur auf „${esc(ext.ort)}“.</div>` : `<div class="kpwk">Wer? <small style="font-weight:400">(am ${esc(dShort(st.day))} noch nicht eingeplant)</small></div>
@@ -134,7 +137,9 @@
       sh.innerHTML = `<div class="bsbox efbox"><h3>${esc(kopf)}</h3>
         <div class="efart">${Object.entries(ART).map(([k, [ic, l]]) => `<button type="button" data-a="${k}">${ic} ${l}</button>`).join("")}</div>
         <div class="eflist">
-          <label id="efTL"></label><input id="efT" autocomplete="off" value="${esc((init && init.titel) || "")}">
+          <div class="bsfeld2" id="efTB"><div><label id="efTL"></label><input id="efT" autocomplete="off" value="${esc(g.name)}"></div>
+            <div id="efOB"><label id="efOL">Ort</label><input id="efO" autocomplete="off" value="${esc(g.ort)}" placeholder="z. B. Bochum"></div></div>
+          <div class="bsmeint" id="efM"></div>
           <div id="efNB"><label id="efNL"></label><input id="efN" autocomplete="off" value="${esc((init && init.nummer) || "")}"></div>
           <label>Info <small style="color:var(--mut)">(z. B. Krantermin 7 Uhr, Schlüssel beim Hausmeister)</small></label><input id="efI" autocomplete="off" value="${esc((init && init.info) || "")}">
           <label class="bschk"><input type="checkbox" id="efF" ${init && init.fix ? "checked" : ""}><span>📌 Fester Termin<small>Wer das später ändern will, bekommt den Hinweis: nur nach Rücksprache ändern.</small></span></label>
@@ -146,7 +151,10 @@
       const q = s => sh.querySelector(s);
       const malen = () => {
         sh.querySelectorAll("[data-a]").forEach(b => b.classList.toggle("on", b.dataset.a === art));
-        q("#efTL").textContent = art === "kd" ? "Kunde / Einsatzort *" : art === "info" ? "Überschrift * (z. B. Schule, Krank, TÜV)" : "Bauvorhaben * (so wie wir es nennen)";
+        q("#efTL").textContent = art === "kd" ? "Kunde *" : art === "info" ? "Überschrift * (z. B. Schule, Krank, TÜV)" : "Baustelle *";
+        q("#efOB").classList.toggle("hide", art === "info");
+        q("#efTB").style.gridTemplateColumns = art === "info" ? "1fr" : "";
+        q("#efOL").textContent = art === "kd" ? "Ort" : "Ort *";
         q("#efNL").textContent = art === "kd" ? "Kundendienstnummer" : "Projektnummer (falls schon vorhanden)";
         q("#efNB").classList.toggle("hide", art === "info");
         q("#efH").textContent = art === "info" ? "Nur eine Info – erscheint nicht als Baustelle in den Vorschlägen."
@@ -155,19 +163,30 @@
       malen();
       sh.querySelectorAll("[data-a]").forEach(b => b.onclick = () => { art = b.dataset.a; malen(); });
       tageBinden(sh, wahl);
-      if (AT.baustellen) {
-        AT.baustellen.feld(q("#efT"));
-        q("#efT").addEventListener("change", () => {
-          const v = AT.baustellen.finde && AT.baustellen.finde(q("#efT").value);
-          if (!v) return;
-          if (v.nummer && !q("#efN").value) q("#efN").value = v.nummer;
-          if (v.art === "kd" && art === "baustelle") { art = "kd"; malen(); }
-        });
+      // Vorschlag gewählt (aus Liste oder „Meinten Sie?“): Baustelle, Ort und Nummer übernehmen
+      const uebernehmen = x => {
+        const t = AE ? AE.teilen(x.name) : { name: x.name, ort: "" };
+        q("#efT").value = t.name; q("#efO").value = t.ort;
+        const v = x.v || (B.finde && B.finde(x.name)), nr = (v && v.nummer) || (x.m && x.m.projekt) || "";
+        if (nr) q("#efN").value = nr;
+        if (v && v.art === "kd" && art === "baustelle") art = "kd";
+        malen(); if (mb) mb.malen();
+      };
+      let mb = null;
+      if (B) {
+        B.feld(q("#efT"), { waehle: uebernehmen });
+        if (B.meintenBinden && art !== "info") mb = B.meintenBinden(q("#efM"), q("#efT"), q("#efO"), q("#efN"), uebernehmen);
       }
+      let gewarnt = false;
       const fertig = v => { sh.remove(); res(v); };
       q("#efOk").onclick = () => {
-        const titel = q("#efT").value.trim().replace(/\s+/g, " ");
-        if (!titel) { q("#efT").focus(); toast2("Bitte eine Überschrift eingeben"); return; }
+        const titel = art === "info" || !AE ? q("#efT").value.trim().replace(/\s+/g, " ") : AE.zusammen(q("#efT").value, q("#efO").value);
+        if (!titel) { q("#efT").focus(); toast2(art === "info" ? "Bitte eine Überschrift eingeben" : "Bitte die Baustelle eingeben"); return; }
+        if (art !== "info" && B && B.exakt && !B.exakt(titel) && norm(titel) !== norm((init && init.titel) || "")) {
+          // neue Schreibweise: Ort gehört dazu, und ähnliche Baustellen erst prüfen lassen
+          if (art === "baustelle" && !q("#efO").value.trim()) { q("#efO").focus(); toast2("Bitte den Ort eingeben – Baustelle, Ort"); return; }
+          if (!gewarnt && mb && mb.malen().length) { gewarnt = true; q("#efM").scrollIntoView({ block: "nearest" }); toast2("Es gibt schon eine ähnliche Baustelle – bitte prüfen. Nochmal „Übernehmen“ nimmt den neuen Namen."); return; }
+        }
         if (/\s[·\/]\s/.test(titel)) { toast2("„ / “ und „ · “ bitte nicht in der Überschrift verwenden"); return; }
         const leute = [...sh.querySelectorAll("[data-n]")].filter(c => c.checked).map(c => c.dataset.n);
         if (ext && ext.team && !leute.length) { toast2("Bitte mindestens einen Mitarbeiter anhaken"); return; }

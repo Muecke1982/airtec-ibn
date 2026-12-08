@@ -431,6 +431,7 @@ button,select,label,a{touch-action:manipulation}
 </head>
 <body>
 <header>
+  <button class="iconbtn hide" id="btnBack" aria-label="Zurück" title="Zurück (auch Alt + ←)">‹ Zurück</button>
   <img src="/logo-kapp.png" alt="Airtec">
   <div class="t"><span class="hdrline"><span id="hdrNow"></span><i id="hdrLamp" class="lamp" title="Verbindung wird geprüft …" role="img" aria-label="Verbindung wird geprüft"></i></span><small id="hdrType" data-mod="protokolle">Anlagentyp wählen</small><small data-mod="wochenplan" class="hide">Wochenplan</small><small data-mod="maschinen" class="hide">Maschinen</small><small data-mod="lager" class="hide">Lager</small><small data-mod="baustellen" class="hide">Baustellen</small></div>
   <button class="iconbtn" id="btnSettings" aria-label="Einstellungen">⚙︎</button>
@@ -1652,6 +1653,7 @@ window.protoReady=()=>{syncStamm(false);flushOutbox()};
 outBadge();
 if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
 </script>
+<script src="/aehnlich.js"></script>
 <script src="/login.js"></script>
 <script src="/wochenplan.js"></script>
 <script src="/austausch.js"></script>

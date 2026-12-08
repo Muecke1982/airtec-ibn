@@ -113,6 +113,7 @@
       if (!ok) return false;
     }
     const von = aktuell; aktuell = name;
+    if (von && von !== name && !zurueckLaeuft) merken({ tab: von });
     ls.set("at_tab", name);
     if (von && von !== name) document.dispatchEvent(new CustomEvent("at:tab", { detail: { von, nach: name } }));
     document.querySelectorAll("[data-mod]").forEach(el => el.classList.toggle("hide", el.dataset.mod !== name));
@@ -125,6 +126,44 @@
     window.scrollTo(0, 0);
   }
   AT.tab = tab;
+
+  /* ---------- Zurück: Knopf oben links (nur am PC), Maus-Zurücktaste, Alt + ←, Zurücktaste am Handy ---------- */
+  // Jeder Reiterwechsel und jede Unterseite (z. B. eine Baustellen-Mappe) kommt in den Verlauf des Browsers.
+  const stapel = [];   // { tab } oder { zurueck: Funktion }
+  let zurueckLaeuft = false;
+  const btnBack = document.getElementById("btnBack");
+  const amPc = window.matchMedia ? window.matchMedia("(hover: hover) and (pointer: fine)") : { matches: false };
+  const backZeigen = () => { if (btnBack) btnBack.classList.toggle("hide", !stapel.length || !amPc.matches); };
+  function merken(e) {
+    stapel.push(e);
+    try { history.pushState({ at: stapel.length }, ""); } catch (x) { /* z. B. im Test ohne Verlauf */ }
+    backZeigen();
+  }
+  AT.unterseite = zurueck => merken({ zurueck });
+  AT.zurueck = () => { if (stapel.length) history.back(); };
+  if (btnBack) btnBack.onclick = AT.zurueck;
+  window.addEventListener("popstate", async () => {
+    const e = stapel.pop(); backZeigen();
+    if (!e) return;
+    // offenes Fenster (Auswahl, Abfrage): erst dieses schließen lassen – nichts dahinter umschalten
+    if (document.querySelector(".bssheet, .modal.show")) { merken(e); return; }
+    if (e.zurueck) { e.zurueck(); return; }
+    zurueckLaeuft = true;
+    let ok;
+    try { ok = await tab(e.tab); } finally { zurueckLaeuft = false; }
+    if (ok === false) merken(e);
+  });
+
+  /* ---------- Text markieren und mit der Maus über das Fenster hinausziehen ---------- */
+  // Der Browser meldet das Loslassen außerhalb als „Klick“ auf den dunklen Hintergrund – das hat Fenster geschlossen
+  // und alles Eingegebene war weg. Ein Klick, der in einem Eingabefeld begonnen hat, zählt darum nur im Feld selbst.
+  let gedrueckt = null;
+  document.addEventListener("pointerdown", e => { gedrueckt = e.target; }, true);
+  document.addEventListener("click", e => {
+    const d = gedrueckt; gedrueckt = null;
+    if (d && d !== e.target && d.matches && d.matches("input,textarea,select,[contenteditable],[contenteditable] *")
+      && e.target && e.target.contains && e.target.contains(d)) { e.stopImmediatePropagation(); e.preventDefault(); }
+  }, true);
   document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => tab(b.dataset.tab));
 
   /* ---------- Anmeldeseite ---------- */

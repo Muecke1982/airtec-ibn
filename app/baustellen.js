@@ -44,7 +44,15 @@
     .bstick ul{margin:6px 0 0;padding:0} .bstick li{list-style:none;display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px solid rgba(0,0,0,.07)}
     .bstick li div{flex:1} .bstick li small{display:block;color:var(--mut);font-size:12px}
     .bstick .bsok{flex:none;border:1.5px solid #3c9a3c;color:#3c9a3c;background:#fff;border-radius:8px;font:inherit;font-size:13px;font-weight:700;padding:5px 8px}
-    .bstick{border-left:5px solid #f0a500}`;
+    .bstick{border-left:5px solid #f0a500}
+    .bssep{padding:6px 12px 4px;font-size:12px;font-weight:700;color:var(--mut);background:#f6f8fa;border-top:1px solid #eef1f4}
+    .bsscroll{max-height:470px;overflow:auto;margin:0 -4px;padding:0 4px;overscroll-behavior:contain}
+    .bsnr{display:inline-block;background:#e8f6fc;color:var(--blue);border-radius:6px;padding:0 6px;font-size:11.5px;font-weight:700;margin-left:6px;vertical-align:1px}
+    .bsmeint{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px} .bsmeint:empty{display:none}
+    .bsmeint b{width:100%;font-size:13px;color:#8a5a00}
+    .bsmeint button{border:1.5px solid #f0c36a;background:#fff8e6;color:var(--ink);border-radius:16px;padding:6px 10px;font:inherit;font-size:13.5px;text-align:left}
+    .bsmeint button small{color:var(--mut);font-size:11.5px}
+    .bsfeld2{display:grid;grid-template-columns:3fr 2fr;gap:8px} .bsfeld2 label{margin-top:6px}`;
   document.head.appendChild(css);
 
   /* ---------- Daten ---------- */
@@ -64,25 +72,52 @@
     M = r.mappen || []; ls.set("bs_mappen", M);
     return M;
   }
-  const mappeVon = name => M.find(m => norm(m.name) === norm(name));
-  const planVon = name => vor.list.find(v => norm(v.name) === norm(name));
-
-  // Auswahl: Baustellen aus dem Plan (Sortierung vom Server), dazu offene Mappen, die nicht (mehr) im Plan stehen
-  function alle() {
-    const out = vor.list.map(v => ({ name: v.name, v, m: mappeVon(v.name) }));
-    for (const m of M) if (!out.some(x => norm(x.name) === norm(m.name))) out.push({ name: m.name, m });
-    return out;
+  // Zuordnung Mappe ↔ Wochenplan: gleicher Name, sonst gleiche Projektnummer, sonst fast gleicher Name (Tippfehler, Reihenfolge)
+  const A = window.ATaehnlich;
+  const nrVon = v => v && v.art !== "kd" && v.nummer ? norm(v.nummer) : "";
+  function bester(name, liste, nameVon, nr, nrVonX) {
+    const k = norm(name);
+    let x = liste.find(y => norm(nameVon(y)) === k);
+    if (x) return x;
+    if (nr) { x = liste.find(y => nrVonX(y) === nr); if (x) return x; }
+    if (!A) return null;
+    let best = null, wert = A.SICHER;
+    for (const y of liste) { const w = A.aehnlich(name, nameVon(y)); if (w >= wert) { best = y; wert = w; } }
+    return best;
   }
+  const mappeVon = (name, nr = "") => bester(name, M, m => m.name, nr, m => norm(m.projekt));
+  const planVon = (name, nr = "") => bester(name, vor.list, v => v.name, nr, nrVon);
+
+  // Auswahl für Wochenplan, Protokolle und Aufmaß – Reihenfolge:
+  //   1. Baustellen mit Mappe oder Projektnummer (echte Baustellen), 2. übrige aus dem Plan, 3. Kundendienst-Einsätze
+  //   innerhalb der Gruppe wie vom Server sortiert (heute/kommend zuerst, dann zuletzt eingeplant).
+  // Hat die Baustelle eine Mappe, gilt deren Name – so gleichen sich die Schreibweisen mit der Zeit an.
+  function alle() {
+    const out = [], gesehen = new Set();
+    const rein = x => { const k = norm(x.name); if (gesehen.has(k)) return; gesehen.add(k); out.push(x); };
+    for (const v of vor.list) { const m = mappeVon(v.name, nrVon(v)); rein({ name: m ? m.name : v.name, v, m }); }
+    for (const m of M) if (!out.some(x => x.m === m)) rein({ name: m.name, m });
+    const gruppe = x => x.v && x.v.art === "kd" ? 2 : (x.m || nrVon(x.v)) ? 0 : 1;
+    return out.map((x, i) => [x, i]).sort((a, b) => gruppe(a[0]) - gruppe(b[0]) || a[1] - b[1]).map(a => a[0]);
+  }
+  // Ähnlich geschriebene Baustellen (nicht genau gleich) – für „Meinten Sie …?“
+  function aehnliche(titel, nr = "", max = 4) {
+    const k = norm(titel); if (!k || !A) return [];
+    const n = norm(nr);
+    return alle().map(x => ({ x, w: n && (norm(x.m && x.m.projekt) === n || nrVon(x.v) === n) ? 1 : A.aehnlich(titel, x.name) }))
+      .filter(y => y.w >= A.GRENZE && norm(y.x.name) !== k).sort((a, b) => b.w - a.w).slice(0, max).map(y => y.x);
+  }
+  const exakt = titel => alle().find(x => norm(x.name) === norm(titel)) || null;
   // Suche auch in Projekt-/KD-Nummer und Info aus dem Wochenplan (z. B. „Krantermin“)
   function filter(q, list = alle()) {
     const w = norm(q).split(" ").filter(Boolean);
     return w.length ? list.filter(x => {
-      const v = x.v || planVon(x.name), n = norm([x.name, v && v.nummer, v && v.info, x.m && x.m.projekt].filter(Boolean).join(" "));
+      const v = x.v || planVon(x.name, x.m && norm(x.m.projekt)), n = norm([x.name, v && v.name, v && v.nummer, v && v.info, x.m && x.m.projekt].filter(Boolean).join(" "));
       return w.every(t => n.includes(t));
     }) : list;
   }
   function info(x) {
-    const v = x.v || planVon(x.name), t = todayIso(), out = [];
+    const v = x.v || planVon(x.name, x.m && norm(x.m.projekt)), t = todayIso(), out = [];
     if (v) {
       if (v.art === "kd") out.push("🔧 Kundendienst");
       if (v.nummer) out.push((v.art === "kd" ? "KD-Nr. " : "Projekt ") + v.nummer);
@@ -94,10 +129,11 @@
     }
     return out.join(" · ") || (x.m ? "Mappe" + (x.m.projekt ? " · Projekt " + x.m.projekt : "") : "");
   }
-  const finde = name => planVon(name) || null;
+  const finde = name => { const m = mappeVon(name); return planVon(name, m && norm(m.projekt)) || (m && m.projekt ? { name: m.name, nummer: m.projekt } : null); };
 
   /* ---------- Vorschläge an einem Eingabefeld ---------- */
-  function feld(inp) {
+  // opt.waehle(x): eigener Umgang mit der Auswahl (z. B. Name/Ort/Nummer getrennt eintragen)
+  function feld(inp, opt = {}) {
     if (!inp || inp._bs) return;
     inp._bs = true; inp.setAttribute("autocomplete", "off");
     const box = document.createElement("div");
@@ -108,7 +144,7 @@
       const q = inp.value.trim();
       L = filter(q).slice(0, 8);
       if (!L.length || (L.length === 1 && norm(L[0].name) === norm(q))) { box.classList.add("hide"); return; }
-      box.innerHTML = L.map((x, i) => `<button type="button" data-i="${i}"><b>${esc(x.name)}</b><small>${esc(info(x))}</small></button>`).join("");
+      box.innerHTML = L.map((x, i) => `${i && x.v && x.v.art === "kd" && !(L[i - 1].v && L[i - 1].v.art === "kd") ? '<div class="bssep">Kundendienst</div>' : ""}<button type="button" data-i="${i}"><b>${x.m ? "📁 " : ""}${esc(x.name)}</b><small>${esc(info(x))}</small></button>`).join("");
       box.classList.remove("hide");
     };
     const auf = () => { zeigen(); vorschlaege().then(() => { if (document.activeElement === inp) zeigen(); }); };
@@ -120,8 +156,9 @@
     box.addEventListener("click", e => {
       const b = e.target.closest("button"); if (!b) return;
       const x = L[+b.dataset.i];
-      inp.value = x.name;
       box.classList.add("hide"); inp.blur();
+      if (opt.waehle) { opt.waehle(x); return; }
+      inp.value = x.name;
       inp.dispatchEvent(new Event("input", { bubbles: true }));
       inp.dispatchEvent(new Event("change", { bubbles: true }));
       // Projektnummer aus dem Wochenplan bzw. der Mappe ins Protokoll übernehmen (nur wenn das Feld noch leer ist)
@@ -222,46 +259,62 @@
   let ansicht = null;   // null = Liste, sonst { id, name, mappe }
   let suche = "", zeigeZu = false, zu = null, erlOffen = false;
 
+  const zeile = x => `<button class="bsrow" data-name="${esc(x.name)}" data-nr="${esc(nrVon(x.v))}"><span><b>${esc(x.name)}</b>${nrVon(x.v) ? `<span class="bsnr">Projekt ${esc(x.v.nummer)}</span>` : ""}<span class="bsmeta">${esc(info(x))}${x.v && x.v.tage ? " · " + x.v.tage + " Tag" + (x.v.tage === 1 ? "" : "e") : ""}</span></span><span class="bsgo">›</span></button>`;
   function listeMalen() {
-    const offen = filter(suche, M.map(m => ({ name: m.name, m, v: planVon(m.name) })));
-    const plan = filter(suche, vor.list.map(v => ({ name: v.name, v }))).filter(x => !mappeVon(x.name));
+    const offen = filter(suche, M.map(m => ({ name: m.name, m, v: planVon(m.name, norm(m.projekt)) })));
+    // Wochenplan-Einträge ohne Mappe: erst die mit Projektnummer (Vorschlag für eine Mappe), Kundendienst extra
+    const ohne = filter(suche, vor.list.map(v => ({ name: v.name, v }))).filter(x => !mappeVon(x.name, nrVon(x.v)));
+    const kd = ohne.filter(x => x.v.art === "kd");
+    const plan = ohne.filter(x => x.v.art !== "kd").map((x, i) => [x, i]).sort((a, b) => (nrVon(b[0].v) ? 1 : 0) - (nrVon(a[0].v) ? 1 : 0) || a[1] - b[1]).map(a => a[0]);
     const t = suche.trim(), exakt = [...offen, ...plan].some(x => norm(x.name) === norm(t));
     const meta = m => [m.reminder && m.reminder.length ? `📌 ${m.reminder.length} Reminder` : "", m.offen ? `${m.offen} offen` : "",
       m.dokumente ? `📄 ${m.dokumente}` : "", info({ name: m.name })].filter(Boolean).join(" · ");
     root.innerHTML = `
       <section class="card"><h2>Baustellen</h2>
-        <input type="search" id="bsQ" value="${esc(suche)}" placeholder="🔍 Baustelle suchen oder neu anlegen" autocomplete="off" enterkeyhint="search">
+        <input type="search" id="bsQ" value="${esc(suche)}" placeholder="🔍 Baustelle suchen" autocomplete="off" enterkeyhint="search">
         <div class="hint" style="margin-top:2px">Je Baustelle gibt es eine Mappe: Infos und kleine Aufgaben, Reminder für den nächsten Einsatz, Protokolle und Aufmaße.</div>
-        ${t && !exakt ? `<button class="bsrow neu" data-name="${esc(t)}"><span><b>➕ Mappe für „${esc(t)}“</b><span class="bsmeta">neue Baustelle</span></span><span class="bsgo">›</span></button>` : ""}
+        <button class="bsrow neu" id="bsNeu"><span><b>➕ Neue Baustelle anlegen${t && !exakt ? ` („${esc(t)}“)` : ""}</b><span class="bsmeta">Baustelle, Ort und Projektnummer – wird dann auch im Wochenplan vorgeschlagen</span></span><span class="bsgo">›</span></button>
       </section>
       <section class="card"><h3>Offene Mappen (${offen.length})</h3>
         ${offen.map(x => `<button class="bsrow" data-id="${x.m.id}"><span><b>${esc(x.name)}</b><span class="bsmeta">${esc(meta(x.m)) || "noch leer"}</span></span><span class="bsgo">›</span></button>`).join("")
           || `<div class="hint" style="margin:0">${suche ? "Keine passende Mappe." : "Noch keine Mappen – Baustelle unten antippen und eine Info eintragen."}</div>`}
       </section>
-      <section class="card"><h3>Aus dem Wochenplan · letzte 5 Monate</h3>
-        ${plan.slice(0, 80).map(x => `<button class="bsrow" data-name="${esc(x.name)}"><span><b>${esc(x.name)}</b><span class="bsmeta">${esc(info(x))}${x.v && x.v.tage ? " · " + x.v.tage + " Tag" + (x.v.tage === 1 ? "" : "e") : ""}</span></span><span class="bsgo">›</span></button>`).join("")
-          || `<div class="hint" style="margin:0">${vor.list.length ? "Nichts gefunden." : "Wird geladen …"}</div>`}
-        ${plan.length > 80 ? `<div class="hint">… und ${plan.length - 80} weitere – bitte suchen.</div>` : ""}
+      <section class="card"><h3>Aus dem Wochenplan (${plan.length}) · noch ohne Mappe</h3>
+        <div class="hint" style="margin:0 0 4px">Mit Projektnummer stehen oben – antippen legt die Mappe an.</div>
+        <div class="bsscroll">${plan.slice(0, 200).map(zeile).join("")
+          || `<div class="hint" style="margin:0">${vor.list.length ? "Nichts gefunden." : "Wird geladen …"}</div>`}</div>
       </section>
+      ${kd.length ? `<section class="card"><h3>🔧 Kundendienst-Einsätze (${kd.length})</h3>
+        <div class="bsscroll">${kd.slice(0, 200).map(zeile).join("")}</div></section>` : ""}
       <section class="card"><button class="add" id="bsZu" style="margin:0">${zeigeZu ? "Geschlossene Mappen ausblenden" : "Geschlossene Mappen anzeigen"}</button>
         ${zeigeZu ? (zu ? zu.map(m => `<button class="bsrow" data-id="${m.id}" data-zu="1"><span><b>${esc(m.name)}</b><span class="bsmeta">geschlossen ${esc(zeit(m.geschlossen && m.geschlossen.am))} von ${esc(m.geschlossen && m.geschlossen.von)}</span></span><span class="bsgo">›</span></button>`).join("") || '<div class="hint">Noch keine geschlossenen Mappen.</div>' : '<div class="hint">Wird geladen …</div>') : ""}
       </section>`;
     const q = root.querySelector("#bsQ");
     q.oninput = () => { suche = q.value; const pos = q.selectionStart; listeMalen(); const n = root.querySelector("#bsQ"); n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} };
-    root.querySelectorAll(".bsrow").forEach(b => b.onclick = () => b.dataset.id ? oeffne(+b.dataset.id) : oeffneName(b.dataset.name));
+    root.querySelectorAll(".bsrow:not(#bsNeu)").forEach(b => b.onclick = () => b.dataset.id ? oeffne(+b.dataset.id) : oeffneName(b.dataset.name, b.dataset.nr ? (planVon(b.dataset.name) || {}).nummer : ""));
+    root.querySelector("#bsNeu").onclick = () => neuAnlegen(t && !exakt ? t : "");
     root.querySelector("#bsZu").onclick = async () => {
       zeigeZu = !zeigeZu; listeMalen();
       if (zeigeZu) { try { zu = (await AT.api("baustellen?geschlossen=1")).mappen || []; } catch (e) { zu = []; toast2(e.message); } if (zeigeZu && !ansicht) listeMalen(); }
     };
   }
 
-  function oeffneName(name) {
-    const m = mappeVon(name);
+  // Unterseite merken, damit „Zurück“ (Knopf, Maus-/Handytaste) wieder zur Liste führt
+  let verlauf = false;
+  function merkeUnterseite() {
+    if (ansicht || verlauf || !AT.unterseite) return;
+    verlauf = true;
+    AT.unterseite(() => { verlauf = false; ansicht = null; listeMalen(); window.scrollTo(0, 0); ladeMappen().then(() => { if (!ansicht) listeMalen(); }).catch(() => {}); });
+  }
+  function oeffneName(name, projekt = "") {
+    const m = mappeVon(name, norm(projekt));
     if (m) return oeffne(m.id);
-    ansicht = { id: null, name, mappe: { id: null, name, status: "offen", eintraege: [], dokumente: [] } };
+    merkeUnterseite();
+    ansicht = { id: null, name, mappe: { id: null, name, status: "offen", projekt: projekt || "", eintraege: [], dokumente: [] } };
     erlOffen = false; mappeMalen(); window.scrollTo(0, 0);
   }
   async function oeffne(id) {
+    merkeUnterseite();
     const m0 = M.find(m => m.id === id);
     ansicht = { id, name: m0 ? m0.name : "", mappe: null };
     erlOffen = false;
@@ -269,10 +322,25 @@
     try { const r = await AT.api("baustellen?id=" + id); if (ansicht && ansicht.id === id) { ansicht.mappe = r.mappe; ansicht.name = r.mappe.name; mappeMalen(); } }
     catch (e) { if (ansicht && ansicht.id === id) root.innerHTML = `<section class="card"><button class="bsback" id="bsBack">‹ Alle Baustellen</button><div class="lerr">${esc(e.message)}</div></section>`; bindBack(); }
   }
-  const bindBack = () => { const b = root.querySelector("#bsBack"); if (b) b.onclick = () => { ansicht = null; listeMalen(); window.scrollTo(0, 0); ladeMappen().then(() => { if (!ansicht) listeMalen(); }).catch(() => {}); }; };
+  const bindBack = () => { const b = root.querySelector("#bsBack"); if (b) b.onclick = () => { if (verlauf && AT.zurueck) { AT.zurueck(); return; } ansicht = null; listeMalen(); window.scrollTo(0, 0); ladeMappen().then(() => { if (!ansicht) listeMalen(); }).catch(() => {}); }; };
 
-  function planZeile(name) {
-    const v = planVon(name), t = todayIso();
+  // Mappe ↔ Wochenplan: andere Schreibweise im Plan → Umbenennen vorschlagen; Projektnummer aus dem Plan übernehmen
+  function hinweiseMappe(m, zuM) {
+    if (zuM) return "";
+    const out = [], v = planVon(m.name, norm(m.projekt));
+    const nrPlan = v && v.art !== "kd" && v.nummer;
+    if (m.id && !m.projekt) out.push(nrPlan
+      ? `<div class="warn" style="margin-top:8px">Im Wochenplan steht die Projektnummer <b>${esc(v.nummer)}</b>. <button class="bsback" id="bsNrPlan" data-nr="${esc(v.nummer)}">Übernehmen</button></div>`
+      : `<div class="bsplan"><button class="bsback" id="bsNr" style="font-size:13.5px">+ Projektnummer eintragen</button></div>`);
+    if (m.id && AT.darf("mappen")) {
+      const anders = v && norm(v.name) !== norm(m.name) ? [v] : !v ? vor.list.filter(y => y.art !== "kd" && A && A.aehnlich(m.name, y.name) >= A.GRENZE).slice(0, 3) : [];
+      if (anders.length) out.push(`<div class="warn" style="margin-top:8px">Im Wochenplan heißt die Baustelle etwas anders. Damit alles zusammenpasst, die Mappe umbenennen?
+        <div class="bsmeint">${anders.map(y => `<button data-umben="${esc(y.name)}">„${esc(y.name)}“ <small>${esc(info({ name: y.name, v: y }))}</small></button>`).join("")}</div></div>`);
+    }
+    return out.join("");
+  }
+  function planZeile(name, projekt = "") {
+    const v = planVon(name, norm(projekt)), t = todayIso();
     if (!v) return "Nicht im Wochenplan der letzten 5 Monate.";
     const out = [];
     if (v.zuletzt === t) out.push(`Heute im Plan${v.heute && v.heute.length ? ": " + v.heute.map(esc).join(", ") : ""}`);
@@ -295,8 +363,9 @@
     root.innerHTML = `
       <section class="card bshead"><button class="bsback" id="bsBack">‹ Alle Baustellen</button>
         <h2>📁 ${esc(m.name)}</h2>
-        <div class="bsplan">${planZeile(m.name)}</div>
-        ${m.projekt ? `<div class="bsplan">Projektnummer ${esc(m.projekt)}</div>` : ""}
+        <div class="bsplan">${planZeile(m.name, m.projekt)}</div>
+        ${m.projekt ? `<div class="bsplan">Projektnummer ${esc(m.projekt)}${m.id && AT.darf("mappen") && !zuM ? ' · <button class="bsback" id="bsNr" style="font-size:13.5px">ändern</button>' : ""}</div>` : ""}
+        ${hinweiseMappe(m, zuM)}
         ${zuM && m.geschlossen ? `<div class="warn" style="margin-top:8px">Geschlossen am ${esc(zeit(m.geschlossen.am))} von ${esc(m.geschlossen.von)}${m.geschlossen.ordner ? ` – archiviert in SharePoint: ${m.geschlossen.url ? `<a href="${esc(m.geschlossen.url)}" target="_blank" rel="noopener">${esc(m.geschlossen.ordner)}</a>` : esc(m.geschlossen.ordner)}` : ""}</div>` : ""}
       </section>
       ${zuM ? "" : `<section class="card"><h3>Neue Info / Aufgabe</h3>
@@ -324,7 +393,7 @@
       if (!text) { $("#bsText").focus(); toast2("Bitte einen Text eingeben"); return; }
       const btn = $("#bsAdd"); btn.disabled = true; btn.textContent = "Wird gespeichert …";
       try {
-        const r = await post(m.id ? { aktion: "eintrag", id: m.id, text, reminder: $("#bsRem").checked } : { aktion: "eintrag", baustelle: m.name, text, reminder: $("#bsRem").checked });
+        const r = await post(m.id ? { aktion: "eintrag", id: m.id, text, reminder: $("#bsRem").checked } : { aktion: "eintrag", baustelle: m.name, projekt: m.projekt || "", text, reminder: $("#bsRem").checked });
         ansicht = { id: r.mappe.id, name: r.mappe.name, mappe: r.mappe };
         toast2($("#bsRem").checked ? "📌 Eingetragen – wird beim nächsten Einsatz angezeigt" : "Eingetragen ✓");
         mappeMalen(); ladeMappen().catch(() => {});
@@ -337,7 +406,68 @@
       aendern({ aktion: "loeschen", eintrag: +b.dataset.del });
     });
     if ($("#bsReopen")) $("#bsReopen").onclick = () => aendern({ aktion: "oeffnen", id: m.id });
+    if ($("#bsNrPlan")) $("#bsNrPlan").onclick = () => aendern({ aktion: "projekt", id: m.id, projekt: $("#bsNrPlan").dataset.nr });
+    if ($("#bsNr")) $("#bsNr").onclick = () => {
+      const nr = prompt("Projektnummer für „" + m.name + "“:", m.projekt || "");
+      if (nr !== null && nr.trim() !== (m.projekt || "")) aendern({ aktion: "projekt", id: m.id, projekt: nr.trim() });
+    };
+    root.querySelectorAll("[data-umben]").forEach(b => b.onclick = async () => {
+      if (!(await frage("Mappe umbenennen?", `„${esc(m.name)}“ heißt dann „${esc(b.dataset.umben)}“ – wie im Wochenplan.`, "Umbenennen"))) return;
+      aendern({ aktion: "umbenennen", id: m.id, name: b.dataset.umben });
+    });
     if ($("#bsClose")) $("#bsClose").onclick = () => schliessen(m);
+  }
+
+  /* ---------- Neue Baustelle: Baustelle, Ort, Projektnummer – mit „Meinten Sie …?“ ---------- */
+  // Vorschläge ähnlicher Baustellen unter den Feldern; gemeinsam genutzt mit dem Wochenplan (app/krank.js)
+  function meintenBinden(box, nameEl, ortEl, nrEl, waehle) {
+    const titel = () => A ? A.zusammen(nameEl.value, ortEl ? ortEl.value : "") : nameEl.value.trim();
+    const malen = () => {
+      const L = aehnliche(titel(), nrEl ? nrEl.value : "");
+      box.innerHTML = L.length ? `<b>Gibt es schon ähnlich – meinten Sie?</b>${L.map((x, i) => `<button type="button" data-i="${i}">${x.m ? "📁 " : ""}${esc(x.name)} <small>${esc(info(x))}</small></button>`).join("")}` : "";
+      box.querySelectorAll("[data-i]").forEach(b => b.onclick = () => waehle(L[+b.dataset.i]));
+      return L;
+    };
+    [nameEl, ortEl, nrEl].filter(Boolean).forEach(el => el.addEventListener("input", malen));
+    vorschlaege().then(malen);
+    return { malen, titel };
+  }
+  function neuAnlegen(vorgabe = "") {
+    const sh = document.createElement("div");
+    sh.className = "bssheet";
+    const g = A ? A.teilen(vorgabe) : { name: vorgabe, ort: "" };
+    sh.innerHTML = `<div class="bsbox"><h3>Neue Baustelle</h3>
+      <div class="bsfeld2"><div><label>Baustelle *</label><input id="bsNN" autocomplete="off" value="${esc(g.name)}" placeholder="z. B. Rewe, DRV"></div>
+        <div><label>Ort *</label><input id="bsNO" autocomplete="off" value="${esc(g.ort)}" placeholder="z. B. Bochum"></div></div>
+      <label>Projektnummer <small style="color:var(--mut)">(falls schon vorhanden)</small></label><input id="bsNP" autocomplete="off">
+      <div class="hint" id="bsNT" style="margin:4px 0 0"></div>
+      <div class="bsmeint" id="bsNM"></div>
+      <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px"><button class="bigbtn primary" id="bsNOk" style="margin:0">Mappe anlegen</button><button class="add" id="bsNX" style="margin:0">Abbrechen</button></div></div>`;
+    document.body.appendChild(sh);
+    const q = x => sh.querySelector(x), zu = () => sh.remove();
+    const mb = meintenBinden(q("#bsNM"), q("#bsNN"), q("#bsNO"), q("#bsNP"), x => { zu(); x.m ? oeffne(x.m.id) : oeffneName(x.name, nrVon(x.v) ? x.v.nummer : ""); });
+    const vorschau = () => { const t = mb.titel(); q("#bsNT").textContent = t ? "Heißt dann: „" + t + "“" : ""; };
+    ["#bsNN", "#bsNO"].forEach(x => q(x).addEventListener("input", vorschau)); vorschau(); mb.malen();
+    q("#bsNX").onclick = zu;
+    sh.addEventListener("click", e => { if (e.target === sh) zu(); });
+    let gewarnt = false;
+    q("#bsNOk").onclick = async () => {
+      const name = q("#bsNN").value.trim(), ort = q("#bsNO").value.trim(), nr = q("#bsNP").value.trim(), t = mb.titel();
+      if (!name) { q("#bsNN").focus(); toast2("Bitte die Baustelle eingeben"); return; }
+      if (!ort) { q("#bsNO").focus(); toast2("Bitte den Ort eingeben"); return; }
+      const gleich = exakt(t);
+      if (gleich) { zu(); gleich.m ? oeffne(gleich.m.id) : oeffneName(gleich.name, nr); return; }
+      if (!gewarnt && mb.malen().length) { gewarnt = true; toast2("Es gibt schon eine ähnliche Baustelle – bitte prüfen. Nochmal tippen legt sie neu an."); return; }
+      const btn = q("#bsNOk"); btn.disabled = true; btn.textContent = "Wird angelegt …";
+      try {
+        const r = await post({ aktion: "anlegen", name: t, projekt: nr });
+        zu(); merkeUnterseite();
+        ansicht = { id: r.mappe.id, name: r.mappe.name, mappe: r.mappe }; erlOffen = false; mappeMalen(); window.scrollTo(0, 0);
+        toast2("📁 Mappe angelegt – erscheint jetzt auch im Wochenplan");
+        ladeMappen().catch(() => {});
+      } catch (e) { toast2(e.message); btn.disabled = false; btn.textContent = "Mappe anlegen"; }
+    };
+    setTimeout(() => q(g.name ? "#bsNO" : "#bsNN").focus(), 60);
   }
 
   const frage = (t, h, ok) => typeof ask === "function" ? ask(t, `<p style="font-size:15px">${h}</p>`, ok) : Promise.resolve(confirm(t + "\n\n" + h));
@@ -421,7 +551,7 @@
     const rem = !!(root.querySelector("#bsRem") || {}).checked;
     return { titel: "Info noch nicht eingetragen", text: `<p>In der Mappe „<b>${esc(m.name)}</b>“ steht noch ein Text, der nicht eingetragen ist.</p>`,
       ja: "Eintragen", nein: "Verwerfen", tun: async () => {
-        const r = await post(m.id ? { aktion: "eintrag", id: m.id, text: t.value.trim(), reminder: rem } : { aktion: "eintrag", baustelle: m.name, text: t.value.trim(), reminder: rem });
+        const r = await post(m.id ? { aktion: "eintrag", id: m.id, text: t.value.trim(), reminder: rem } : { aktion: "eintrag", baustelle: m.name, projekt: m.projekt || "", text: t.value.trim(), reminder: rem });
         ansicht = { id: r.mappe.id, name: r.mappe.name, mappe: r.mappe }; mappeMalen(); toast2("Eingetragen ✓"); ladeMappen().catch(() => {});
       } };
   });
@@ -429,5 +559,5 @@
   // Bauvorhaben-Felder im IBN- und Abnahmeprotokoll
   document.querySelectorAll('#app [data-k="bv"]').forEach(feld);
 
-  AT.baustellen = { feld, waehlen, vorschlaege, finde, tickerLaden, karten, binden, oeffne, oeffneName, get mappen() { return M; } };
+  AT.baustellen = { feld, waehlen, vorschlaege, finde, aehnliche, exakt, meintenBinden, tickerLaden, karten, binden, oeffne, oeffneName, get mappen() { return M; } };
 })();
